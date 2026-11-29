@@ -121,6 +121,162 @@ class InterfaceTests(unittest.TestCase):
         saved = j.load_json(j.CONFIG_PATH, {})
         self.assertEqual((saved.get('ln_mode'), saved.get('ln_density'), saved.get('ln_gap')),
                          ('notes_to_ln', '1/4', '1/2'))
+
+    def test_top_tab_bar_direct_switching_between_pages(self):
+        a = self.app
+        self.assertTrue(a.tab_bar.winfo_ismapped())
+        self.assertEqual(a.active_tab, 'rates')
+        self.assertEqual(a.rates_tab_btn.cget('fg_color'), j.ACCENT)
+        self.assertTrue(a.sidebar_btn.winfo_ismapped())
+
+        # Switch Rates -> StepMania directly via the persistent tab bar.
+        a.conversion_btn.invoke(); a.update()
+        self.assertTrue(a.header.winfo_ismapped())
+        self.assertTrue(a.tab_bar.winfo_ismapped())
+        self.assertTrue(a.conversion_page.winfo_ismapped())
+        self.assertFalse(a.sidebar_btn.winfo_ismapped())
+        self.assertEqual(a.active_tab, 'conversion')
+        self.assertEqual(a.conversion_btn.cget('fg_color'), j.ACCENT)
+
+        # Switch StepMania -> Marathon (through MarathonSetup) -> Pack (through PackSetup) -> Rates.
+        a.marathon_btn.invoke(); a.update()
+        setup_m = a.marathon_window
+        setup_m.name.set('Tab Marathon'); setup_m.creator.set('Tester'); setup_m.submit(); a.update()
+        self.assertTrue(a.marathon_window.winfo_ismapped())
+        self.assertFalse(a.conversion_page.winfo_ismapped())
+        self.assertEqual(a.active_tab, 'marathon')
+        self.assertEqual(a.marathon_btn.cget('fg_color'), j.ACCENT)
+
+        a.pack_btn.invoke(); a.update()
+        setup_p = a.pack_window
+        setup_p.name.set('Tab Pack'); setup_p.creator.set('Tester'); setup_p.submit(); a.update()
+        self.assertTrue(a.pack_window.winfo_ismapped())
+        self.assertFalse(a.marathon_window.winfo_ismapped())
+        self.assertEqual(a.active_tab, 'pack')
+        self.assertEqual(a.pack_btn.cget('fg_color'), j.ACCENT)
+
+        a.rates_tab_btn.invoke(); a.update()
+        self.assertFalse(a.pack_window.winfo_ismapped())
+        self.assertTrue(a.sidebar_btn.winfo_ismapped())
+        self.assertEqual(a.active_tab, 'rates')
+        self.assertEqual(a.rates_tab_btn.cget('fg_color'), j.ACCENT)
+        a.pack_window.destroy(); a.marathon_window.destroy(); a.conversion_page.destroy()
+
+    def test_result_card_open_folder_on_rates_and_pack(self):
+        a = self.app
+        folder = Path(self.tmp.name) / 'Songs' / 'Set'
+        folder.mkdir(parents=True)
+        out_osu = folder / 'out.osu'
+        out_osu.write_text('osu file format v14\n')
+
+        self.assertFalse(a.result_card.winfo_ismapped())
+        a.q.put(('done', 1, [dict(path=str(out_osu), version='Hard (1.25x)', rate=1.25, created=True, audio=str(folder / 'a.mp3'))]))
+        self.pump()
+        self.assertTrue(a.result_card.winfo_ismapped())
+        self.assertIn('Created 1 rate', a.result_title.cget('text'))
+        with patch.object(j, 'open_folder', return_value=True) as opener:
+            a.open_folder_btn.invoke()
+            opener.assert_called_once_with(str(folder))
+        a.result_close_btn.invoke(); a.update()
+        self.assertFalse(a.result_card.winfo_ismapped())
+
+        a.open_pack_maker(); a.update()
+        setup = a.pack_window
+        setup.name.set('Result Pack'); setup.creator.set('Tester'); setup.submit(); a.update()
+        pack = a.pack_window
+        self.assertFalse(pack.result_card.winfo_ismapped())
+        pack.q.put(('done', str(folder), 2))
+        self.pump()
+        self.assertTrue(pack.result_card.winfo_ismapped())
+        self.assertIn('2 charts exported', pack.result_label.cget('text'))
+        with patch.object(j, 'open_folder', return_value=True) as opener:
+            pack.open_folder_btn.invoke()
+            opener.assert_called_once_with(str(folder))
+        a.back_from_pack(); pack.destroy()
+
+    def test_pack_and_marathon_draft_autosave_resume_and_discard(self):
+        from pack_maker import PackMaker
+        from marathon_maker import MarathonMaker
+        a = self.app
+        folder = Path(self.tmp.name) / 'Charts'
+        folder.mkdir()
+        charts = []
+        for idx, name in enumerate(('Alpha', 'Beta')):
+            p = folder / f'{name}.osu'
+            p.write_text(
+                'osu file format v14\n[General]\nMode:3\nAudioFilename:a.mp3\n'
+                f'[Metadata]\nArtist:Art\nTitle:{name}\nCreator:Mapper\nVersion:Hard\n'
+                '[Difficulty]\nCircleSize:4\n[HitObjects]\n'
+                f'64,192,1000,1,0,0:0:0:0:\n64,192,{30000 + idx * 1000},1,0,0:0:0:0:\n'
+            )
+            charts.append(dict(path=str(p), title=name, artist='Art', creator='Mapper', version='Hard'))
+
+        # Pack draft autosave & resume
+        a.open_pack_maker(); a.update()
+        setup = a.pack_window
+        self.assertFalse(hasattr(setup, 'draft_banner'))
+        setup.name.set('Draft Pack'); setup.creator.set('Me'); setup.submit(); a.update()
+        pack = a.pack_window
+        pack.selected = charts[0]; pack.rates.set('1, 1.2'); pack.add(); a.update()
+        pack.toggle_pitch(pack.entries[0])
+        pack.entries[0]['rates'].set('0.95, 1.15')
+        pack.save_draft()
+        a.back_from_pack(); pack.destroy(); a.pack_window = None; a.update()
+
+        a.open_pack_maker(); a.update()
+        setup2 = a.pack_window
+        self.assertTrue(setup2.draft_banner.winfo_ismapped())
+        setup2.resume_draft(); a.update()
+        resumed = a.pack_window
+        self.assertIsInstance(resumed, PackMaker)
+        self.assertEqual(resumed.name.get(), 'Draft Pack')
+        self.assertEqual(resumed.creator.get(), 'Me')
+        self.assertEqual(len(resumed.entries), 1)
+        self.assertEqual(resumed.entries[0]['rates'].get(), '0.95, 1.15')
+        self.assertFalse(resumed.entries[0]['pitch'])
+
+        resumed.clear_saved_draft()
+        a.back_from_pack(); resumed.destroy(); a.pack_window = None; a.update()
+        a.open_pack_maker(); a.update()
+        self.assertFalse(hasattr(a.pack_window, 'draft_banner'))
+        a.pack_window.destroy(); a.pack_window = None
+
+        # Marathon draft autosave, resume & discard
+        a.open_marathon_maker(); a.update()
+        msetup = a.marathon_window
+        msetup.name.set('Draft Marathon'); msetup.creator.set('Me'); msetup.submit(); a.update()
+        m = a.marathon_window
+        for c in charts:
+            m.selected = c; m.add()
+        m.entries[0]['rate'].set('1.15')
+        m.entries[0]['brk'].set('4.5')
+        m.entries[0]['weight'].set('2')
+        m.entries[0]['focus'].set(0.25)
+        m.entries[0]['zoom'].set(1.5)
+        m.move_tile(1, 0)
+        m.save_draft()
+        a.back_from_pack(); m.destroy(); a.marathon_window = None; a.update()
+
+        a.open_marathon_maker(); a.update()
+        msetup2 = a.marathon_window
+        self.assertTrue(msetup2.draft_banner.winfo_ismapped())
+        msetup2.resume_draft(); a.update()
+        m2 = a.marathon_window
+        self.assertIsInstance(m2, MarathonMaker)
+        self.assertEqual([e['info']['title'] for e in m2.entries], ['Beta', 'Alpha'])
+        self.assertEqual(m2.entries[1]['rate'].get(), '1.15')
+        self.assertEqual(m2.entries[1]['brk'].get(), '4.5')
+        self.assertEqual(m2.entries[1]['weight'].get(), '2')
+        self.assertAlmostEqual(m2.entries[1]['focus'].get(), 0.25)
+        self.assertAlmostEqual(m2.entries[1]['zoom'].get(), 1.5)
+
+        a.back_from_pack(); m2.destroy(); a.marathon_window = None; a.update()
+        a.open_marathon_maker(); a.update()
+        msetup3 = a.marathon_window
+        self.assertTrue(msetup3.draft_banner.winfo_ismapped())
+        msetup3.discard_draft(); a.update()
+        self.assertFalse(msetup3.draft_banner.winfo_exists())
+        msetup3.destroy(); a.marathon_window = None
     def test_compact_mode_controls_geometry_and_return(self):
         a = self.app
         a.selected = dict(path='sample.osu', title='Song', artist='Artist', creator='Charter', version='Hard', bpm=180, od='8', keys=4)

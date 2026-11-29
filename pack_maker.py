@@ -2,10 +2,12 @@
 import os
 import queue
 import re
+import sys
 import threading
 import tkinter as tk
 from tkinter import ttk
 import customtkinter as ctk
+import drafts
 from pack_backend import build_pack, parse_rates, validate_settings, background_path, audio_bitrate
 from PIL import Image, ImageDraw, ImageOps, ImageTk
 
@@ -87,9 +89,21 @@ class FolderPicker(Popover):
 
 class PackSetup(Popover):
     def __init__(self,app):
-        super().__init__(app,app.pack_btn,'New pack',width=500,height=440)
+        core=sys.modules[app.__class__.__module__]
+        self._core=core
+        draft=drafts.load_draft(drafts.draft_path(core.CONFIG_PATH,'pack'))
+        super().__init__(app,app.pack_btn,'New pack',width=500,height=515 if draft is not None else 440)
         self.name=tk.StringVar();self.creator=tk.StringVar(value=app.cfg.get('pack_creator',''))
         self.od=tk.StringVar(value='8');self.hp=tk.StringVar(value='8')
+        if draft is not None:
+            self.draft_banner=ctk.CTkFrame(self.body,fg_color='#1a2640',corner_radius=12,border_width=1,border_color='#35528a')
+            self.draft_banner.pack(fill='x',padx=16,pady=(12,0))
+            ctk.CTkLabel(self.draft_banner,text=f"Saved draft: {drafts.draft_summary(draft,'charts')}",anchor='w',wraplength=420,font=ctk.CTkFont(size=12,weight='bold')).pack(fill='x',padx=12,pady=(10,6))
+            btns=ctk.CTkFrame(self.draft_banner,fg_color='transparent');btns.pack(fill='x',padx=12,pady=(0,10))
+            self.resume_draft_btn=ctk.CTkButton(btns,text='Resume draft',width=130,height=28,fg_color=core.ACCENT,command=self.resume_draft)
+            self.resume_draft_btn.pack(side='left')
+            self.discard_draft_btn=ctk.CTkButton(btns,text='Discard',width=80,height=28,fg_color='#30394d',command=self.discard_draft)
+            self.discard_draft_btn.pack(side='left',padx=(8,0))
         ctk.CTkLabel(self.body,text='Create a chart pack',font=ctk.CTkFont(size=24,weight='bold')).pack(pady=(20,10))
         for label,var in [('Pack name',self.name),('Pack creator',self.creator)]:
             ctk.CTkLabel(self.body,text=label,anchor='w').pack(fill='x',padx=24)
@@ -102,9 +116,28 @@ class PackSetup(Popover):
         self.error=ctk.CTkLabel(self.body,text='',text_color='#fb7185',wraplength=470);self.error.pack(padx=20)
         ctk.CTkButton(self.body,text='Open Pack maker',command=self.submit).pack(pady=8)
 
+    def resume_draft(self):
+        core=self._core
+        draft=drafts.load_draft(drafts.draft_path(core.CONFIG_PATH,'pack'))
+        if draft is None:
+            self.discard_draft();return
+        try:od=float(draft.get('od',8))
+        except (TypeError,ValueError):od=8.0
+        try:hp=float(draft.get('hp',8))
+        except (TypeError,ValueError):hp=8.0
+        name=str(draft.get('name') or '').strip() or 'Untitled Pack'
+        creator=str(draft.get('creator') or '').strip()
+        self.destroy()
+        self.app.pack_window=PackMaker(self.app,core,name,creator,od,hp,draft=draft)
+        self.app.show_pack_page(self.app.pack_window,tab='pack')
+
+    def discard_draft(self):
+        drafts.clear_draft(drafts.draft_path(self._core.CONFIG_PATH,'pack'))
+        banner=getattr(self,'draft_banner',None)
+        if banner is not None and banner.winfo_exists():banner.destroy()
+
     def submit(self):
-        import sys
-        core=sys.modules[self.app.__class__.__module__]
+        core=self._core
         try:
             name,creator,od,hp,folder=validate_settings(core,self.name.get(),self.creator.get(),self.od.get(),self.hp.get())
             if self.app.songs_dir and os.path.exists(os.path.join(self.app.songs_dir,folder)):
@@ -112,29 +145,32 @@ class PackSetup(Popover):
         except ValueError as e:self.error.configure(text=str(e));return
         self.destroy()
         self.app.pack_window=PackMaker(self.app,core,name,creator,od,hp)
-        self.app.show_pack_page(self.app.pack_window)
+        self.app.show_pack_page(self.app.pack_window,tab='pack')
 
 
 class PackMaker(ctk.CTkFrame):
     # Overridden by the marathon maker, which reuses this page's chart browser.
     TITLE='Pack maker';CARDS_LABEL='Charts in pack · edit rates per chart';BUILD_TEXT='Create pack'
-    RATES_DEFAULT='1';RATES_HINT='Rates: 1 = original; e.g. 1, 1.1, 1.25';ADD_TEXT='Add chart';ARTIST_OPTIONS=True;SETTINGS_PREFIX='Pack'
+    RATES_DEFAULT='1';RATES_HINT='Rates: 1 = original; e.g. 1, 1.1, 1.25';ADD_TEXT='Add chart';ARTIST_OPTIONS=True;SETTINGS_PREFIX='Pack';DRAFT_KIND='pack'
 
-    def __init__(self,app,core,name,creator,od,hp):
+    def __init__(self,app,core,name,creator,od,hp,draft=None):
         super().__init__(app, fg_color=core.BG_MAIN)
         self.app,self.core=app,core
         self.active=True
         self.configure(fg_color=core.BG_MAIN)
         self.q=queue.Queue();self.busy=False;self.detecting=False;self.maps=list(app.maps);self.entries=[];self.selected=None
+        self._draft_job=None;self._restoring_draft=False;self._draft_cleared=False
         self.grid_columnconfigure(0,weight=1);self.grid_columnconfigure(1,weight=1);self.grid_rowconfigure(2,weight=1)
-        header=ctk.CTkFrame(self,fg_color=core.BG_PANEL);header.grid(row=0,column=0,columnspan=2,sticky='ew',padx=16,pady=12)
-        self.back_button=ctk.CTkButton(header,text='‹ Back',width=80,command=app.back_from_pack)
-        self.back_button.pack(side='left',padx=(12,0))
-        ctk.CTkLabel(header,text=self.TITLE,font=ctk.CTkFont(size=24,weight='bold')).pack(side='left',padx=16,pady=12)
+        header=ctk.CTkFrame(self,fg_color=core.BG_PANEL);header.grid(row=0,column=0,columnspan=2,sticky='ew',padx=16,pady=(2,6))
+        self.back_button=ctk.CTkButton(header,text='‹ Back',width=76,height=30,fg_color='#171c2c',hover_color='#242d45',command=app.back_from_pack)
+        self.back_button.pack(side='left',padx=(10,0))
+        ctk.CTkLabel(header,text=self.TITLE,font=ctk.CTkFont(size=18,weight='bold')).pack(side='left',padx=14,pady=8)
         self.name=tk.StringVar(value=name);self.creator=tk.StringVar(value=creator)
         for label,var in [('Name',self.name),('Creator',self.creator)]:
             ctk.CTkLabel(header,text=label).pack(side='left',padx=8)
             ctk.CTkEntry(header,textvariable=var,width=180).pack(side='left')
+        self.draft_label=ctk.CTkLabel(header,text='',text_color='#8eb6ff',font=ctk.CTkFont(size=11))
+        self.draft_label.pack(side='right',padx=14)
         settings=ctk.CTkFrame(self,fg_color='transparent');settings.grid(row=1,column=0,columnspan=2,sticky='ew',padx=16)
         self.settings_row=settings
         self.od=tk.StringVar(value=format(od,'g'));self.hp=tk.StringVar(value=format(hp,'g'))
@@ -184,6 +220,17 @@ class PackMaker(ctk.CTkFrame):
         self.build_button=ctk.CTkButton(footer,text=self.BUILD_TEXT,height=40,command=self.build);self.build_button.pack(fill='x',padx=12,pady=10)
         self.progress=ctk.CTkProgressBar(footer,progress_color=core.ACCENT);self.progress.set(0);self.progress.pack(fill='x',padx=12)
         self.status=ctk.CTkLabel(footer,text='Output: Various Artists - '+name,wraplength=1050);self.status.pack(padx=12,pady=6)
+        self.last_output_folder=None
+        self.result_card=ctk.CTkFrame(footer,fg_color='#0d1f1a',corner_radius=12,border_width=1,border_color='#1f5e45')
+        self.result_card.grid_columnconfigure(0,weight=1)
+        self.result_label=ctk.CTkLabel(self.result_card,text='',anchor='w',text_color='#ecfdf5',font=ctk.CTkFont(size=12,weight='bold'))
+        self.result_label.grid(row=0,column=0,sticky='ew',padx=(12,8),pady=8)
+        self.open_folder_btn=ctk.CTkButton(self.result_card,text='Open folder ↗',width=116,height=28,corner_radius=14,fg_color='#1b4332',hover_color='#255c45',command=self.open_output_folder)
+        self.open_folder_btn.grid(row=0,column=1,padx=(0,10),pady=8)
+        for var in (self.name,self.creator,self.od,self.hp,self.various,self.include_artist,self.quality,self.backgrounds_8bit):
+            var.trace_add('write',self.schedule_draft_save)
+        if draft is not None and type(self) is PackMaker:
+            self.restore_draft(draft)
         self.refresh();self._poll_job=self.after(100,self.poll);self._follow_job=self.after(1000,self.follow_tick)
         if not self.maps and self.songs.get():self.scan()
 
@@ -197,12 +244,118 @@ class PackMaker(ctk.CTkFrame):
             self.include_artist_switch.pack_forget()
 
     def destroy(self):
+        if getattr(self,'_draft_job',None) is not None:
+            try:self.after_cancel(self._draft_job)
+            except tk.TclError:pass
+            self._draft_job=None
+            if not getattr(self,'_draft_cleared',False) and not getattr(self,'_restoring_draft',False):
+                self.save_draft()
         for name in ('_poll_job','_follow_job'):
             job=getattr(self,name,None)
             if job:
                 try:self.after_cancel(job)
                 except tk.TclError:pass
         super().destroy()
+
+    def draft_file(self):
+        return drafts.draft_path(self.core.CONFIG_PATH,self.DRAFT_KIND)
+
+    def serialize_draft(self):
+        return {
+            'version':1,
+            'name':self.name.get(),
+            'creator':self.creator.get(),
+            'od':self.od.get(),
+            'hp':self.hp.get(),
+            'various':self.various.get(),
+            'include_artist':self.include_artist.get(),
+            'quality':self.quality.get(),
+            'backgrounds_8bit':self.backgrounds_8bit.get(),
+            'songs_dir':self.songs.get(),
+            'entries':[
+                {
+                    'info':dict(e['info']),
+                    'rates':e['rates'].get(),
+                    'pitch':bool(e['pitch']),
+                    'options':dict(e['options']),
+                }
+                for e in self.entries
+            ],
+        }
+
+    def schedule_draft_save(self,*_):
+        if getattr(self,'_restoring_draft',False) or self.busy:
+            return
+        self._draft_cleared=False
+        if self._draft_job is not None:
+            try:self.after_cancel(self._draft_job)
+            except tk.TclError:pass
+        self._draft_job=self.after(400,self.save_draft)
+
+    def save_draft(self):
+        self._draft_job=None
+        self._draft_cleared=False
+        drafts.save_draft(self.draft_file(),self.serialize_draft())
+        if hasattr(self,'draft_label') and self.draft_label.winfo_exists():
+            self.draft_label.configure(text='Draft saved')
+
+    def clear_saved_draft(self):
+        if getattr(self,'_draft_job',None) is not None:
+            try:self.after_cancel(self._draft_job)
+            except tk.TclError:pass
+            self._draft_job=None
+        self._draft_cleared=True
+        drafts.clear_draft(self.draft_file())
+        if hasattr(self,'draft_label') and self.draft_label.winfo_exists():
+            self.draft_label.configure(text='')
+
+    def restore_draft(self,draft):
+        self._restoring_draft=True
+        skipped=0
+        try:
+            self.various.set(bool(draft.get('various',False)))
+            self.include_artist.set(bool(draft.get('include_artist',False)))
+            if draft.get('quality'):self.quality.set(str(draft['quality']))
+            self.backgrounds_8bit.set(bool(draft.get('backgrounds_8bit',False)))
+            songs_dir=draft.get('songs_dir')
+            if songs_dir and os.path.isdir(songs_dir):self.songs.set(songs_dir)
+            self.entries=[]
+            for item in draft.get('entries',[]):
+                info=dict(item.get('info') or {})
+                path=info.get('path')
+                if not path or not os.path.isfile(path):
+                    skipped+=1
+                    continue
+                rates_var=tk.StringVar(value=str(item.get('rates') or self.RATES_DEFAULT))
+                rates_var.trace_add('write',self.schedule_draft_save)
+                entry=dict(
+                    info=info,
+                    rates=rates_var,
+                    pitch=bool(item.get('pitch',True)),
+                    options=dict(item.get('options') or {}),
+                )
+                self.entries.append(entry)
+            self.render_entries()
+            msg=f"Resumed draft ({len(self.entries)} chart{'s' if len(self.entries)!=1 else ''})."
+            if skipped:msg+=f" Skipped {skipped} missing file(s)."
+            self.status.configure(text=msg)
+            if hasattr(self,'draft_label'):self.draft_label.configure(text='Draft resumed')
+        finally:
+            self._restoring_draft=False
+
+    def show_result_card(self,path,count):
+        self.last_output_folder=str(path) if path else None
+        label=f'{count} charts exported' if self.DRAFT_KIND=='pack' else f'{count}-song marathon created'
+        folder_name=os.path.basename(os.path.abspath(self.last_output_folder)) if self.last_output_folder else ''
+        self.result_label.configure(text=f'{label} · {folder_name}' if folder_name else label)
+        self.result_card.pack(fill='x',padx=12,pady=(0,10))
+
+    def hide_result_card(self):
+        self.result_card.pack_forget()
+
+    def open_output_folder(self):
+        if self.last_output_folder and not self.core.open_folder(self.last_output_folder):
+            self.status.configure(text=f'Could not open folder: {self.last_output_folder}')
 
     def close(self):
         if self.busy:self.status.configure(text='Pack creation is running. Close this window after it finishes.');return
@@ -286,11 +439,14 @@ class PackMaker(ctk.CTkFrame):
             tags=self.core.kv(meta,'Tags') or ''
         except OSError:
             artist=artist_unicode=info.get('artist','?');tags=''
-        entry=dict(info=info,rates=tk.StringVar(value=self.rates.get()),pitch=True,options=dict(diffname=f"{info['title']} [{info['creator']}]",artist=artist,artist_unicode=artist_unicode,tags=tags))
+        rates_var=tk.StringVar(value=self.rates.get())
+        rates_var.trace_add('write',self.schedule_draft_save)
+        entry=dict(info=info,rates=rates_var,pitch=True,options=dict(diffname=f"{info['title']} [{info['creator']}]",artist=artist,artist_unicode=artist_unicode,tags=tags))
         self.entries.append(entry);self.render_entries()
+        self.schedule_draft_save()
 
     def remove(self,entry):
-        if not self.busy:self.entries.remove(entry);self.render_entries()
+        if not self.busy:self.entries.remove(entry);self.render_entries();self.schedule_draft_save()
 
     def render_entries(self):
         self.mark_added()
@@ -304,6 +460,7 @@ class PackMaker(ctk.CTkFrame):
         if self.busy:return
         entry['pitch']=not entry['pitch']
         entry['card'].pitch_button.configure(fg_color=self.core.ACCENT if entry['pitch'] else '#424752')
+        self.schedule_draft_save()
 
     def edit_chart(self,entry):
         if self.busy:return
@@ -332,6 +489,7 @@ class PackMaker(ctk.CTkFrame):
         name,creator,od,hp,_=settings
         various=self.various.get();include_artist=various and self.include_artist.get();quality=self.quality.get();eightbit=self.backgrounds_8bit.get()
         self.app.cfg['pack_creator']=creator;self.core.save_json(self.core.CONFIG_PATH,self.app.cfg)
+        self.hide_result_card()
         self.busy=True;self.build_button.configure(state='disabled');self.progress.configure(progress_color=self.core.ACCENT);self.progress.set(0)
         self.status.configure(text='Preparing pack…')
         def work():
@@ -356,8 +514,11 @@ class PackMaker(ctk.CTkFrame):
                 elif msg[0]=='done':
                     self.busy=False;self.build_button.configure(state='normal');self.progress.set(1);self.progress.configure(progress_color='#34d399')
                     self.status.configure(text=self.done_message(msg[1],msg[2]))
+                    self.clear_saved_draft()
+                    self.show_result_card(msg[1],msg[2])
                 elif msg[0]=='error':
                     self.busy=False;self.build_button.configure(state='normal');self.progress.configure(progress_color='#fb7185');self.status.configure(text=msg[1])
+                    self.hide_result_card()
         except queue.Empty:pass
         self._poll_job=self.after(100,self.poll)
 
@@ -499,4 +660,5 @@ class ChartOptions(Popover):
         mode=self.artist_mode.get()
         if mode=='Pack default':self.entry['options'].pop('various_artists',None)
         else:self.entry['options']['various_artists']=mode=='Various Artists'
+        self.pack.schedule_draft_save()
         self.destroy()

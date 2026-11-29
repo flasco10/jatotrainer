@@ -172,7 +172,7 @@ def build_pack(core, songs, pack_name, creator, od, hp, charts, ffmpeg, pitch=Fa
                 parts=sample.split(':',4)
                 if len(parts)==5 and parts[4].strip():
                     raise ValueError(f'{title}: custom hitsound file {parts[4]} is outside the three-file pack export.')
-            stem=core.safe_name(title)[:100] or 'Song'
+            stem=core.fit_stem(destination,title,' x1.25.mp3',max_stem=100,fallback_prefix='Song',fallback_seed=f'{title}:{info["path"]}')
             bg_names={}
             for i,row,bg_source in backgrounds:
                 source_key=str(bg_source)
@@ -228,12 +228,11 @@ def build_pack(core, songs, pack_name, creator, od, hp, charts, ffmpeg, pitch=Fa
                 version=base_version+suffix
                 preferred=version;number=2
                 def map_filename(v):
-                    return core.safe_name(f'Various Artists - {plain_title(pack_name)} ({creator}) [{v}]')+'.osu'
+                    raw=f'Various Artists - {plain_title(pack_name)} ({creator}) [{v}]'
+                    return core.fit_stem(destination,raw,'.osu',max_stem=180,fallback_prefix='chart',fallback_seed=raw)+'.osu'
                 while map_filename(version).casefold() in names:
                     version=f'{preferred} ({number})';number+=1
                 filename=map_filename(version)
-                if len(filename)>240:
-                    raise ValueError('Pack/chart names are too long for the output filename. Shorten the pack name.')
                 names.add(filename.casefold())
                 for key,value in dict(Title=plain_title(pack_name),TitleUnicode=pack_name,Artist=artist,ArtistUnicode=artist_unicode,Creator=creator,Version=version,BeatmapID='0',BeatmapSetID='-1').items():
                     core.set_kv(metadata,key,value)

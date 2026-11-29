@@ -70,21 +70,21 @@ class ConversionPage(ctk.CTkFrame):
         self.rate=tk.StringVar(value='1');self.pitch=tk.BooleanVar(value=True);self.od=tk.StringVar(value='8');self.hp=tk.StringVar(value='5');self.meter=tk.StringVar(value='12')
         self.follow=tk.BooleanVar(value=True);self.include_cdtitle=tk.BooleanVar(value=False)
         self._preview_entry=None;self._preview_image=None;self._follow_path=None
+        self._card_key=None;self._card_fonts={}
         self.strict=tk.BooleanVar(value=True);self.approximate=tk.BooleanVar(value=False);self.all=tk.BooleanVar(value=False)
         self.grid_columnconfigure(0,weight=1);self.grid_rowconfigure(2,weight=1)
-        header=ctk.CTkFrame(self,fg_color='#0c101b',corner_radius=22);header.grid(row=0,column=0,sticky='ew',padx=18,pady=(16,10))
-        ctk.CTkButton(header,text='← Back',width=85,corner_radius=16,command=app.back_from_conversion).pack(side='left',padx=12,pady=12)
-        ctk.CTkLabel(header,text='StepMania conversion',font=('Poppins',20,'bold')).pack(side='left',padx=10)
+        header=ctk.CTkFrame(self,fg_color='transparent');header.grid(row=0,column=0,sticky='ew',padx=16,pady=(2,6))
+        ctk.CTkLabel(header,text='Convert between StepMania (.sm / .ssc) and osu!mania (.osu)',text_color='#8992a6',font=('Poppins',12)).pack(side='left',padx=4)
         self.direction_selector=ctk.CTkSegmentedButton(header,values=['StepMania → osu!mania','osu!mania → StepMania'],variable=self.direction,command=self.change_direction)
-        self.direction_selector.pack(side='right',padx=12)
-        paths=ctk.CTkFrame(self,fg_color=core.BG_PANEL,corner_radius=18);paths.grid(row=1,column=0,sticky='ew',padx=18,pady=(0,10));paths.grid_columnconfigure(1,weight=1)
+        self.direction_selector.pack(side='right')
+        paths=ctk.CTkFrame(self,fg_color=core.BG_PANEL,corner_radius=18);paths.grid(row=1,column=0,sticky='ew',padx=16,pady=(0,8));paths.grid_columnconfigure(1,weight=1)
         for row,label,var in ((0,'Chart / pack',self.source),(1,'Output folder',self.output)):
             ctk.CTkLabel(paths,text=label,width=110,anchor='w').grid(row=row,column=0,padx=14,pady=8)
             ctk.CTkEntry(paths,textvariable=var,height=32,corner_radius=14).grid(row=row,column=1,sticky='ew',pady=8)
         self.source_button=ctk.CTkButton(paths,text='Browse…',width=100,command=lambda:SourcePicker(self,self.source_button));self.source_button.grid(row=0,column=2,padx=12)
         self.output_button=ctk.CTkButton(paths,text='Browse…',width=100,command=self.browse_output);self.output_button.grid(row=1,column=2,padx=12)
         ctk.CTkLabel(paths,text='osu!: export .osz files, then open them in osu!. StepMania: select the Songs folder or a pack folder.',text_color='#94a3b8',font=('Poppins',11)).grid(row=2,column=0,columnspan=3,sticky='w',padx=14,pady=(0,10))
-        middle=ctk.CTkFrame(self,fg_color='transparent');middle.grid(row=2,column=0,sticky='nsew',padx=18);middle.grid_columnconfigure(0,weight=1);middle.grid_columnconfigure(1,weight=0,minsize=360);middle.grid_rowconfigure(0,weight=1)
+        middle=ctk.CTkFrame(self,fg_color='transparent');middle.grid(row=2,column=0,sticky='nsew',padx=16);middle.grid_columnconfigure(0,weight=1);middle.grid_columnconfigure(1,weight=0,minsize=360);middle.grid_rowconfigure(0,weight=1)
         left=ctk.CTkFrame(middle,fg_color=core.BG_PANEL,corner_radius=18);left.grid(row=0,column=0,sticky='nsew',padx=(0,10));left.grid_columnconfigure(0,weight=1);left.grid_rowconfigure(1,weight=1)
         bar=ctk.CTkFrame(left,fg_color='transparent');bar.grid(row=0,column=0,sticky='ew',padx=12,pady=12)
         ctk.CTkEntry(bar,textvariable=self.search,placeholder_text='Search songs, authors or difficulties').pack(side='left',fill='x',expand=True,padx=(0,8))
@@ -117,7 +117,7 @@ class ConversionPage(ctk.CTkFrame):
         ctk.CTkLabel(right,text='Approximations: omit mines, convert rolls to holds and lifts to taps. Pauses/warps keep judgment times in mania, but their scrolling is not identical.\n\nStepMania exports use SSC with per-chart timing. Supported output layouts: 4/5/6/7/8/10K. Other layouts are reported, not merged into fewer lanes.',wraplength=300,justify='left',text_color='#94a3b8',font=('Poppins',11)).pack(fill='x',padx=14,pady=10)
         self.logs_toggle=ctk.CTkButton(right,text='Expand conversion logs ▾',fg_color='#202b40',command=self.toggle_logs);self.logs_toggle.pack(fill='x',padx=14,pady=8)
         self.log=ctk.CTkTextbox(right,height=200,wrap='word',state='disabled');self.logs_open=False
-        footer=ctk.CTkFrame(self,fg_color=core.BG_PANEL,corner_radius=18);footer.grid(row=3,column=0,sticky='ew',padx=18,pady=14)
+        footer=ctk.CTkFrame(self,fg_color=core.BG_PANEL,corner_radius=18);footer.grid(row=3,column=0,sticky='ew',padx=16,pady=(10,12))
         self.status=ctk.CTkLabel(footer,text='Select one difficulty, Ctrl-click several, or convert the entire pack.',anchor='w',wraplength=950,justify='left');self.status.pack(fill='x',padx=14,pady=(10,4))
         self.progress=ctk.CTkProgressBar(footer,height=8);self.progress.pack(fill='x',padx=14,pady=6);self.progress.set(0)
         self.build_button=ctk.CTkButton(footer,text='Convert charts',height=42,corner_radius=18,command=self.build,state='disabled');self.build_button.pack(fill='x',padx=14,pady=(6,12))
@@ -204,19 +204,29 @@ class ConversionPage(ctk.CTkFrame):
         self.tree.selection_set(row);self.tree.see(row);self.update_selection()
         self.status.configure(text=f"Following osu!: {match['title']} [{match['version']}]")
 
-    def draw_card(self):
+    def draw_card(self, force=False):
         c=self.card
         w=max(100,c.winfo_width());h=134
+        chart=self._preview_entry
+        key=(w,id(self._preview_image),chart['path'] if chart else None,chart['title'] if chart else None,chart['version'] if chart else None)
+        if not force and key==self._card_key:
+            return
+        self._card_key=key
         c.delete('all')
         self._card_pills=[]
         self._card_photo=ImageTk.PhotoImage(chart_backdrop(self._preview_image,w,h))
         c.create_image(0,0,image=self._card_photo,anchor='nw')
-        chart=self._preview_entry
         if not chart:
             c.create_text(18,18,text='Choose a chart to preview',anchor='nw',fill='white',font=('Poppins',16,'bold'))
             return
+        def get_font(size):
+            font=self._card_fonts.get(size)
+            if font is None:
+                font=tkfont.Font(family='Poppins',size=size,weight='bold')
+                self._card_fonts[size]=font
+            return font
         def label(x,y,value,size,max_width,anchor='nw'):
-            font=tkfont.Font(family='Poppins',size=size,weight='bold')
+            font=get_font(size)
             if font.measure(value)>max_width:
                 while value and font.measure(value+'…')>max_width:
                     value=value[:-1]
@@ -228,7 +238,7 @@ class ConversionPage(ctk.CTkFrame):
         badges=[f"{chart['keys']}K"]
         if chart.get('bpm'):badges.append(f"{chart['bpm']} BPM")
         if chart.get('od'):badges.append(f"OD {chart['od']}")
-        font=tkfont.Font(family='Poppins',size=11,weight='bold')
+        font=get_font(11)
         x=18
         for value in badges:
             right=x+font.measure(value)+20
@@ -268,7 +278,7 @@ class ConversionPage(ctk.CTkFrame):
                             self._preview_image=image.convert('RGB')
                 except Exception:
                     pass  # A broken background must not disable conversion.
-            self.draw_card()
+            self.draw_card(force=True)
         self.build_button.configure(text=f'Convert {len(selected)} chart(s)' if selected else 'Convert charts',state='normal' if selected and not self.busy else 'disabled')
     def controls(self):
         self.direction_selector.configure(state='disabled' if self.busy else 'normal')

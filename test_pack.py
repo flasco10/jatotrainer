@@ -160,4 +160,13 @@ class PackTests(unittest.TestCase):
         with self.assertRaises(ValueError):self.export()
         self.assertFalse((self.songs/'Various Artists - Chordjack Pack').exists())
 
+    def test_long_diff_name_in_pack_stays_under_windows_max_path(self):
+        options = {'diffname': 'Very Long Difficulty Name ' + ('Z' * 160)}
+        path, count = build_pack(core, str(self.songs), 'Long Diff Pack', 'flasco', 8, 8,
+                                 [(self.info, [1], options)], None, various_artists=False)
+        self.assertEqual(count, 1)
+        chart = next(pathlib.Path(path).glob('*.osu'))
+        self.assertLessEqual(len(str(chart)), 255)
+        self.assertTrue(chart.stem.endswith(']'))
+
 if __name__=='__main__':unittest.main()

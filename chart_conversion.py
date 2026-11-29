@@ -14,13 +14,34 @@ import subprocess
 import tempfile
 from zipfile import ZipFile, ZIP_DEFLATED
 from mapper_avatar import mapper_cdtitle
-import simfile
-from simfile.notes import Note, NoteData, NoteType
-from simfile.notes.group import group_notes
-from simfile.ssc import SSCSimfile, SSCChart
-from simfile.timing import Beat, BeatValues, TimingData
-from simfile.timing.engine import TimingEngine, EventTag
-from simfile.timing._private.timingsource import timing_source
+
+
+def _ensure_simfile():
+    """Import simfile lazily so opening the UI doesn't pay pkg_resources/fs startup cost."""
+    if 'simfile' in globals():
+        return
+    import simfile as _simfile
+    from simfile.notes import Note as _Note, NoteData as _NoteData, NoteType as _NoteType
+    from simfile.notes.group import group_notes as _group_notes
+    from simfile.ssc import SSCSimfile as _SSCSimfile, SSCChart as _SSCChart
+    from simfile.timing import Beat as _Beat, BeatValues as _BeatValues, TimingData as _TimingData
+    from simfile.timing.engine import TimingEngine as _TimingEngine, EventTag as _EventTag
+    from simfile.timing._private.timingsource import timing_source as _timing_source
+    globals().update(
+        simfile=_simfile,
+        Note=_Note,
+        NoteData=_NoteData,
+        NoteType=_NoteType,
+        group_notes=_group_notes,
+        SSCSimfile=_SSCSimfile,
+        SSCChart=_SSCChart,
+        Beat=_Beat,
+        BeatValues=_BeatValues,
+        TimingData=_TimingData,
+        TimingEngine=_TimingEngine,
+        EventTag=_EventTag,
+        timing_source=_timing_source,
+    )
 
 STYLES = {4:'dance-single', 5:'pump-single', 6:'dance-solo', 7:'kb7-single', 8:'dance-double', 10:'pump-double'}
 IMAGE_EXTS = {'.png', '.jpg', '.jpeg', '.bmp', '.webp'}
@@ -56,6 +77,7 @@ def osu_background(core, sections, folder):
 
 def catalog(core, source, direction):
     """List every difficulty; prefer SSC to an identically named SM companion."""
+    _ensure_simfile()
     if not str(source).strip(): raise ValueError('Choose a chart file or pack folder')
     root = Path(source).expanduser()
     if not root.exists(): raise FileNotFoundError('Choose an existing chart or pack folder')
@@ -92,6 +114,7 @@ def preview_background(core, info):
     if path.suffix.lower() == '.osu':
         _, sections = core.parse_osu(str(path))
         return osu_background(core, sections, path.parent)
+    _ensure_simfile()
     song = simfile.open(str(path))
     return asset(path.parent, song.get('BACKGROUND') or song.get('JACKET') or song.get('BANNER'))
 
@@ -108,6 +131,7 @@ def ensure_objects(objects):
 
 def step_timing(song, chart):
     """Apply StepMania's own-timing/default rules before the library engine."""
+    _ensure_simfile()
     tags=('BPMS','STOPS','DELAYS','WARPS','OFFSET','TIMESIGNATURES','SCROLLS',
           'SPEEDS','FAKES','LABELS','TICKCOUNTS','COMBOS')
     own=isinstance(song,SSCSimfile) and float(song.get('VERSION') or 0)>=.7 and any(chart.get(key) for key in tags if key != 'OFFSET')
@@ -126,6 +150,7 @@ def step_timing(song, chart):
 
 
 def sm_to_osu(core, info, rate=1, od=8, hp=5, approximate=False):
+    _ensure_simfile()
     song = simfile.open(info['path']); chart = song.charts[info['index']]
     timing, source, defaults = step_timing(song, chart)
     if not timing.bpms or any(v.value <= 0 for v in timing.bpms):
@@ -229,6 +254,7 @@ def sm_to_osu(core, info, rate=1, od=8, hp=5, approximate=False):
 
 
 def osu_to_sm(core, info, rate=1, strict=True, meter=12, approximate=False):
+    _ensure_simfile()
     _, sections = core.parse_osu(info['path']); general=core.sec(sections,'General'); md=core.sec(sections,'Metadata'); diff=core.sec(sections,'Difficulty')
     keys = int(number(core.kv(diff,'CircleSize') or 4))
     if keys not in STYLES: raise ValueError(f'{keys}K has no supported standard StepMania style (4/5/6/7/8/10K supported)')
@@ -321,6 +347,7 @@ def osu_to_sm(core, info, rate=1, strict=True, meter=12, approximate=False):
 def convert(core, entries, output, direction, rate=1, pitch=True, od=8, hp=5, meter=12,
             strict=True, approximate=False, ffmpeg=None, report=lambda p,s:None, include_cdtitle=False):
     """Prepare complete song folders before publishing; never overwrite sources."""
+    _ensure_simfile()
     rate=number(rate,'rate'); od=number(od,'OD'); hp=number(hp,'HP')
     if not .1<=rate<=5: raise ValueError('Rate must be between 0.1 and 5')
     if not 0<=od<=10 or not 0<=hp<=10: raise ValueError('OD/HP must be 0–10')

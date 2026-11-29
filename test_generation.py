@@ -333,6 +333,52 @@ class GenerationTests(unittest.TestCase):
         self.assertEqual(ver, 'Hard NoLN 1/4 (1x)')
         self.assertIn('Version:Hard NoLN 1/4 (1x)', text)
 
+    def test_long_diff_name_and_deep_folder_stay_under_windows_max_path(self):
+        # Unit checks on fit_stem
+        short_folder = self.root / 'set'
+        self.assertEqual(m.fit_stem(short_folder, 'Artist - Title (C) [Hard]', ' [mmr-x1.25].osu'),
+                         'Artist - Title (C) [Hard]')
+        bracketed = m.fit_stem(short_folder, 'Artist - Title (C) [' + ('D' * 180) + ']', ' [mmr-x1.25].osu', max_stem=80)
+        self.assertLessEqual(len(bracketed), 80)
+        self.assertTrue(bracketed.endswith(']'))
+        self.assertFalse(bracketed.endswith(' ]'))
+
+        very_deep = self.root / ('a' * 90) / ('b' * 90)
+        hashed = m.fit_stem(very_deep, 'Artist - Title (C) [Diff]', ' [mmr-x1.25].osu', fallback_prefix='chart')
+        self.assertLessEqual(len(str(very_deep / (hashed + ' [mmr-x1.25].osu'))), 255)
+        too_deep = self.root / ('x' * 240)
+        with self.assertRaises(ValueError):
+            m.fit_stem(too_deep, 'A', ' [mmr-x1.25].osu')
+
+        # End-to-end generate() inside a deep folder with a 150-char diff name and 120-char audio name
+        deep_folder = self.root / ('Long Artist - Long Beatmap Set Folder Name ' + ('X' * 75))
+        deep_folder.mkdir(parents=True)
+        long_audio_name = ('A' * 120) + '.wav'
+        (deep_folder / long_audio_name).write_bytes(b'original audio')
+        long_diff = 'D' * 150
+        chart_path = deep_folder / 'source.osu'
+        chart_path.write_text(
+            MAP.replace('AudioFilename: audio.wav', f'AudioFilename: {long_audio_name}')
+               .replace('Version:Hard', f'Version:{long_diff}')
+        )
+        info = dict(path=str(chart_path), artist='ArtistName', title='TitleName', creator='MapperName')
+        outputs = []
+        with patch.object(m, 'make_audio', self.fake_audio):
+            list(m.generate(info, (1.1, 1.25), '{diff} ({rate}x)', False, False, lambda s: None, 'fake', result=outputs.append))
+        self.assertEqual(len(outputs), 2)
+        for out in outputs:
+            self.assertLessEqual(len(out['path']), 255)
+            self.assertLessEqual(len(out['audio']), 255)
+            stem = pathlib.Path(out['path']).name.rsplit(' [mmr-x', 1)[0]
+            if '[' in stem:
+                self.assertTrue(stem.endswith(']'))
+                self.assertFalse(stem.endswith(' ]'))
+                self.assertFalse(stem.endswith('.]'))
+            _, sections = m.parse_osu(out['path'])
+            audio_ref = m.kv(m.sec(sections, 'General'), 'AudioFilename')
+            self.assertEqual(pathlib.Path(out['audio']).name, audio_ref)
+            self.assertTrue((deep_folder / audio_ref).is_file())
+
     @unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'), 'FFmpeg or ffprobe unavailable')
     def test_real_audio_speed_and_pitch_at_both_sample_rates(self):
         # A 1 kHz sine should become 1.25 kHz in pitch mode and stay 1 kHz

@@ -426,7 +426,8 @@ def build_marathon(core, songs, name, creator, od, hp, entries, ffmpeg, bitrate=
             ("HitObjects", objects),
         ]
         text = "osu file format v14\r\n" + "".join(f"\r\n[{n}]\r\n" + "\r\n".join(lines) + "\r\n" for n, lines in sections_out)
-        filename = core.safe_name(f"Various Artists - {plain_title(name)} ({creator}) [{version}]") + ".osu"
+        raw_stem = f"Various Artists - {plain_title(name)} ({creator}) [{version}]"
+        filename = core.fit_stem(destination, raw_stem, ".osu", max_stem=180, fallback_prefix="marathon", fallback_seed=raw_stem) + ".osu"
         (stage / filename).write_bytes(text.encode("utf-8"))
 
         # Exclusive directory creation prevents overwriting an existing set.
