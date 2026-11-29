@@ -43,7 +43,7 @@ BG_MAIN = "#080a12"
 
 LIST_LIMIT = 3000  # max rows shown in the list (search/auto-select narrows it)
 # Shown in the header; keep in step with the installer default in installer.iss.
-APP_VERSION = "1.6.1"
+APP_VERSION = "1.6.2"
 DEFAULT_FORMAT = "{diff} ({rate}x)"
 # osu! ranking criteria cap MP3 at 192 kbps; higher bitrates bloat uploads past Bancho's size limit.
 DEFAULT_BITRATE = 192
@@ -78,6 +78,27 @@ def save_json(path, data):
             json.dump(data, f)
     except Exception:
         pass
+
+
+def open_folder(path):
+    """Open `path` (or its parent directory if it is a file) in the system file manager."""
+    if not path:
+        return False
+    target = os.path.abspath(str(path))
+    if os.path.isfile(target):
+        target = os.path.dirname(target)
+    if not os.path.isdir(target):
+        return False
+    try:
+        if sys.platform == "win32":
+            os.startfile(target)
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", target])
+        else:
+            subprocess.Popen(["xdg-open", target])
+        return True
+    except OSError:
+        return False
 
 
 def find_ffmpeg():
@@ -658,8 +679,34 @@ def scale_od(od, rate):
     return round(max(0, min(10, (64 - w) / 3)), 1)
 
 
+MAX_WINDOWS_PATH = 245  # Leaves headroom below Win32 MAX_PATH (260) for collision suffixes and osu! temp ops.
+
+
 def safe_name(s):
     return re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", s).rstrip(" .")
+
+
+def fit_stem(folder, stem, suffix, max_stem=160, fallback_prefix="mmr", fallback_seed=None, max_path=MAX_WINDOWS_PATH):
+    """Return a safe filename stem guaranteed to keep `folder/stem+suffix` within `max_path`."""
+    folder_len = len(os.path.abspath(str(folder))) + 1
+    available = max_path - folder_len - len(suffix)
+    budget = min(max_stem, available)
+    cleaned = safe_name(stem)
+    if budget > 0 and len(cleaned) <= budget:
+        return cleaned or fallback_prefix
+    if budget >= 20:
+        if cleaned.endswith("]") and "[" in cleaned:
+            cut = safe_name(cleaned[:budget - 1])
+            if "[" in cut:
+                return cut + "]"
+        return safe_name(cleaned[:budget]) or fallback_prefix
+    if folder_len + len(suffix) + 4 > 255:
+        raise ValueError("This beatmap folder path is too long for Windows (260-character limit). Move your osu! Songs folder to a shorter path.")
+    digest = hashlib.sha256((fallback_seed or stem or fallback_prefix).encode("utf-8")).hexdigest()[:8]
+    candidate = f"{fallback_prefix}-{digest}"
+    if folder_len + len(candidate) + len(suffix) <= 250:
+        return candidate
+    return digest[:max(4, 250 - folder_len - len(suffix))]
 
 
 def format_version(fmt, orig_ver, rate, orig_bpm, od, ln=""):
@@ -946,8 +993,10 @@ def generate(info, rates, fmt, pitch, od_flag, log, ffmpeg, od_override=None, hp
             else:
                 identity = identity_for(rate)
                 original_stem = os.path.splitext(re.split(r"[/\\]", audio)[-1])[0]
-                audio_stem = safe_name(original_stem)[:140] or "audio"
-                preferred_audio = f"{audio_stem} x{fmt_rate(rate)} mmr"
+                rate_audio_suffix = f" x{fmt_rate(rate)} mmr"
+                audio_stem = fit_stem(folder, original_stem, rate_audio_suffix + ".mp3", max_stem=140,
+                                      fallback_prefix="audio", fallback_seed=identity)
+                preferred_audio = f"{audio_stem}{rate_audio_suffix}"
                 # Readable names can collide between pitch modes, source revisions,
                 # or different source extensions. Verify each candidate before reuse.
                 for number in range(100000):
@@ -984,8 +1033,11 @@ def generate(info, rates, fmt, pitch, od_flag, log, ffmpeg, od_override=None, hp
                         if os.path.exists(temporary):
                             os.unlink(temporary)
                     log(f"        audio -> {new_audio}")
-            filename = safe_name(f"{info['artist']} - {info['title']} ({info['creator']}) [{ver}]")[:160]
-            fname = f"{filename} [mmr-x{fmt_rate(rate)}].osu"
+            osu_suffix = f" [mmr-x{fmt_rate(rate)}].osu"
+            raw_stem = f"{info['artist']} - {info['title']} ({info['creator']}) [{ver}]"
+            filename = fit_stem(folder, raw_stem, osu_suffix, max_stem=160,
+                                fallback_prefix="chart", fallback_seed=f"{raw_stem}:{rate}")
+            fname = f"{filename}{osu_suffix}"
             published, created = _publish_unique(folder, fname, text)
             log(f"[{fmt_rate(rate)}x] {'wrote' if created else 'already exists'} {published}")
             output_path = os.path.join(folder, published)
@@ -1285,10 +1337,12 @@ class App(ctk.CTk):
 
         header = ctk.CTkFrame(self, fg_color="#0c101b", border_width=1,
                                border_color="#23283a", corner_radius=28)
-        header.grid(row=0, column=0, columnspan=2, sticky="ew", padx=24, pady=(18, 8))
+        self.header = header
+        header.grid(row=0, column=0, columnspan=2, sticky="ew", padx=16, pady=(14, 6))
         header.grid_columnconfigure(0, weight=1)
+        header.grid_rowconfigure(0, minsize=58)
         brand = ctk.CTkFrame(header, fg_color="transparent")
-        brand.grid(row=0, column=0, rowspan=2, sticky="w", padx=16, pady=12)
+        brand.grid(row=0, column=0, sticky="w", padx=16, pady=(10, 6))
         logo = Image.open(asset_path("logo.png"))
         self.brand_logo = ctk.CTkImage(light_image=logo, dark_image=logo, size=(40, 46))
         ctk.CTkLabel(brand, text="", image=self.brand_logo, width=40, height=46).pack(side="left", padx=(0, 10))
@@ -1299,43 +1353,54 @@ class App(ctk.CTk):
                                         hover_color="#3b9a5c", font=ctk.CTkFont(family="Poppins", size=11, weight="bold"),
                                         command=self.start_update)  # packed only when an update exists
         self.available_update = None
-        self.pack_btn = ctk.CTkButton(header, text="Pack maker", width=105, height=36,
-                                      fg_color="#131a2a", hover_color="#202b40", corner_radius=18,
-                                      border_width=1, border_color="#293147", command=self.open_pack_maker)
-        self.pack_btn.grid(row=0, column=1, rowspan=2, padx=(12, 0))
-        self.sidebar_btn = ctk.CTkButton(header, text="Collapse sidebar", height=36,
-                                         fg_color="#131a2a", hover_color="#202b40", corner_radius=18,
+
+        self.rates_controls = ctk.CTkFrame(header, fg_color="transparent")
+        self.rates_controls.grid(row=0, column=1, sticky="e", padx=(8, 14), pady=(10, 6))
+        self.sidebar_btn = ctk.CTkButton(self.rates_controls, text="Collapse sidebar", height=34,
+                                         fg_color="#131a2a", hover_color="#202b40", corner_radius=17,
                                          border_width=1, border_color="#293147",
                                          command=self.toggle_sidebar)
-        self.sidebar_btn.grid(row=0, column=2, rowspan=2, padx=(12, 0))
-        self.detect_btn = ctk.CTkButton(header, text="Detect from osu!", height=36,
-                                        fg_color="#131a2a", hover_color="#202b40", corner_radius=18,
-                                         border_width=1, border_color="#293147",
+        self.sidebar_btn.pack(side="left", padx=(0, 8))
+        self.detect_btn = ctk.CTkButton(self.rates_controls, text="Detect from osu!", height=34,
+                                        fg_color="#131a2a", hover_color="#202b40", corner_radius=17,
+                                        border_width=1, border_color="#293147",
                                         command=self.detect_current)
-        self.detect_btn.grid(row=0, column=3, rowspan=2, padx=(10, 0))
-        self.follow_var = tk.BooleanVar(value=self.cfg.get("follow_osu",True))
-        ctk.CTkSwitch(header, text="Follow osu!", variable=self.follow_var,
-                      progress_color=ACCENT, command=self.toggle_follow).grid(
-                          row=0, column=4, rowspan=2, padx=(18, 20))
-
-        self.compact_btn = ctk.CTkButton(header, text="Compact", width=90, height=36,
+        self.detect_btn.pack(side="left", padx=(0, 12))
+        self.follow_var = tk.BooleanVar(value=self.cfg.get("follow_osu", True))
+        ctk.CTkSwitch(self.rates_controls, text="Follow osu!", variable=self.follow_var,
+                      progress_color=ACCENT, command=self.toggle_follow).pack(side="left", padx=(0, 12))
+        self.compact_btn = ctk.CTkButton(self.rates_controls, text="Compact", width=86, height=34,
                                          fg_color="#131a2a", hover_color="#202b40",
-                                         corner_radius=18, command=self.enter_compact)
-        self.compact_btn.grid(row=0, column=5, rowspan=2, padx=(0, 14))
+                                         corner_radius=17, command=self.enter_compact)
+        self.compact_btn.pack(side="left")
 
-        self.conversion_btn = ctk.CTkButton(header, text="StepMania conversion", width=205, height=30,
-                                            corner_radius=15, fg_color="#131a2a", hover_color="#202b40",
-                                            command=self.open_conversion)
-        self.conversion_btn.grid(row=2, column=0, columnspan=6, sticky="e", padx=16, pady=(0,10))
-        self.marathon_btn = ctk.CTkButton(header, text="Marathon maker", width=150, height=30,
-                                          corner_radius=15, fg_color="#131a2a", hover_color="#202b40",
-                                          command=self.open_marathon_maker)
-        self.marathon_btn.grid(row=2, column=0, columnspan=6, sticky="e", padx=(0, 16 + 205 + 8), pady=(0, 10))
+        self.tab_bar = ctk.CTkFrame(header, fg_color="#131a2a", corner_radius=18,
+                                    border_width=1, border_color="#23283a")
+        self.tab_bar.grid(row=1, column=0, columnspan=2, sticky="w", padx=16, pady=(0, 10))
+        self.rates_tab_btn = ctk.CTkButton(self.tab_bar, text="Rates", width=76, height=30,
+                                           corner_radius=15, command=lambda: self.switch_tab("rates"))
+        self.rates_tab_btn.pack(side="left", padx=(3, 2), pady=3)
+        self.pack_btn = ctk.CTkButton(self.tab_bar, text="Pack", width=76, height=30,
+                                      corner_radius=15, command=lambda: self.switch_tab("pack"))
+        self.pack_btn.pack(side="left", padx=2, pady=3)
+        self.marathon_btn = ctk.CTkButton(self.tab_bar, text="Marathon", width=98, height=30,
+                                          corner_radius=15, command=lambda: self.switch_tab("marathon"))
+        self.marathon_btn.pack(side="left", padx=2, pady=3)
+        self.conversion_btn = ctk.CTkButton(self.tab_bar, text="StepMania", width=104, height=30,
+                                            corner_radius=15, command=lambda: self.switch_tab("conversion"))
+        self.conversion_btn.pack(side="left", padx=(2, 3), pady=3)
+        self._tab_buttons = {
+            "rates": self.rates_tab_btn,
+            "pack": self.pack_btn,
+            "marathon": self.marathon_btn,
+            "conversion": self.conversion_btn,
+        }
+        self.active_tab = "rates"
 
         self.ffmpeg_setup_btn = ctk.CTkButton(header, text="Set up FFmpeg", width=145, height=30,
                                               corner_radius=15, command=self.show_ffmpeg_setup)
         if not self.ffmpeg:
-            self.ffmpeg_setup_btn.grid(row=2, column=0, sticky="w", padx=16, pady=(0,10))
+            self.ffmpeg_setup_btn.grid(row=1, column=1, sticky="e", padx=16, pady=(0, 10))
 
         # left: library
         left = ctk.CTkFrame(self, fg_color=BG_PANEL, corner_radius=22, border_width=1, border_color="#22283a")
@@ -1399,6 +1464,7 @@ class App(ctk.CTk):
         # right: controls
         right_shell = ctk.CTkFrame(self, fg_color=BG_PANEL, corner_radius=22,
                                    border_width=1, border_color="#22283a")
+        self.right_shell = right_shell
         right_shell.grid(row=1, column=1, sticky="nsew", padx=(8, 16), pady=16)
         right_shell.grid_columnconfigure(0, weight=1)
         right_shell.grid_rowconfigure(0, weight=1)
@@ -1601,6 +1667,27 @@ class App(ctk.CTk):
         self.progress.set(0)
         self.progress.grid(row=1, column=0, sticky="ew", padx=14, pady=(4, 14))
 
+        self.last_output_folder = None
+        self.result_card = ctk.CTkFrame(self.conversion_dock, fg_color="#0d1f1a", corner_radius=14,
+                                        border_width=1, border_color="#1f5e45")
+        self.result_card.grid_columnconfigure(0, weight=1)
+        result_text = ctk.CTkFrame(self.result_card, fg_color="transparent")
+        result_text.grid(row=0, column=0, sticky="ew", padx=(12, 8), pady=8)
+        self.result_title = ctk.CTkLabel(result_text, text="", anchor="w", text_color="#ecfdf5",
+                                         font=ctk.CTkFont(family="Poppins", size=12, weight="bold"))
+        self.result_title.pack(anchor="w")
+        self.result_sub = ctk.CTkLabel(result_text, text="", anchor="w", text_color="#94a3b8",
+                                       font=ctk.CTkFont(family="Poppins", size=11))
+        self.result_sub.pack(anchor="w")
+        self.open_folder_btn = ctk.CTkButton(self.result_card, text="Open folder ↗", width=116, height=30,
+                                             corner_radius=14, fg_color="#1b4332", hover_color="#255c45",
+                                             command=self.open_last_output_folder)
+        self.open_folder_btn.grid(row=0, column=1, padx=(0, 4), pady=8)
+        self.result_close_btn = ctk.CTkButton(self.result_card, text="×", width=28, height=28,
+                                              corner_radius=14, fg_color="transparent", hover_color="#1b3a2e",
+                                              text_color="#94a3b8", command=self._hide_result_card)
+        self.result_close_btn.grid(row=0, column=2, padx=(0, 8), pady=8)
+
         self.logs_panel = ctk.CTkFrame(right, fg_color="transparent")
         self.logs_panel.grid(row=12, column=0, sticky="ew", padx=18, pady=(4, 2))
         self.logs_panel.grid_columnconfigure(0, weight=1)
@@ -1619,6 +1706,7 @@ class App(ctk.CTk):
         self.status.grid(row=13, column=0, sticky="ew", padx=18, pady=(2, 14))
         self._apply_sidebar()
         self._apply_logs()
+        self._set_active_tab("rates")
 
         self.on_options_changed()
 
@@ -1668,21 +1756,42 @@ class App(ctk.CTk):
         for widget in self._compact_widgets:
             widget.grid()
         self._apply_sidebar()
+        self._set_active_tab("rates")
         self.follow_var.set(self._full_follow)
         self.update_follow_worker()
         self.on_options_changed()
 
+    def _set_active_tab(self, tab):
+        self.active_tab = tab
+        for name, btn in getattr(self, "_tab_buttons", {}).items():
+            active = name == tab
+            btn.configure(
+                fg_color=ACCENT if active else "transparent",
+                hover_color=ACCENT_HOVER if active else "#202b40",
+                text_color="#ffffff" if active else "#a8b2c5",
+            )
+
+    def switch_tab(self, tab):
+        if tab == "rates":
+            self.back_from_pack()
+        elif tab == "pack":
+            self.open_pack_maker()
+        elif tab == "marathon":
+            self.open_marathon_maker()
+        elif tab == "conversion":
+            self.open_conversion()
+
     def open_conversion(self):
         from conversion_ui import ConversionPage
+        self._set_active_tab("conversion")
         if not hasattr(self, "conversion_page") or not self.conversion_page.winfo_exists():
+            self.update_idletasks()
             self.conversion_page = ConversionPage(self, sys.modules[__name__])
-        self.show_pack_page(self.conversion_page)
-        self.conversion_page.toggle_follow()
+        self.show_pack_page(self.conversion_page, tab="conversion")
+        if self.conversion_page.follows_osu():
+            self.conversion_page.follow_selection(getattr(self, "_latest_osu_selection", None), force=True)
 
     def back_from_conversion(self):
-        self.conversion_page.active = False
-        self.update_follow_worker()
-        self.conversion_page.grid_remove()
         self.back_from_pack()
 
     def open_pack_maker(self):
@@ -1690,7 +1799,7 @@ class App(ctk.CTk):
         if existing is not None and existing.winfo_exists():
             from pack_maker import PackMaker
             if isinstance(existing, PackMaker):
-                self.show_pack_page(existing)
+                self.show_pack_page(existing, tab="pack")
             else:
                 existing.lift()
             return
@@ -1702,35 +1811,56 @@ class App(ctk.CTk):
         existing = getattr(self, "marathon_window", None)
         if existing is not None and existing.winfo_exists():
             if isinstance(existing, MarathonMaker):
-                self.show_pack_page(existing)
+                self.show_pack_page(existing, tab="marathon")
             else:
                 existing.lift()
             return
         self.marathon_window = MarathonSetup(self)
 
-    def show_pack_page(self, page):
-        if not hasattr(self, "_main_widgets"):
-            self._main_widgets = [w for w in self.winfo_children() if w is not page and w.winfo_manager() == "grid"]
-        for widget in self._main_widgets:
-            widget.grid_remove()
+    def show_pack_page(self, page, tab=None):
+        popover = getattr(self, "_active_popover", None)
+        if popover is not None and popover.winfo_exists():
+            popover.destroy()
+        if tab is None:
+            if page is getattr(self, "pack_window", None):
+                tab = "pack"
+            elif page is getattr(self, "marathon_window", None):
+                tab = "marathon"
+            elif page is getattr(self, "conversion_page", None):
+                tab = "conversion"
+        if tab:
+            self._set_active_tab(tab)
+        page.active = True
+        page.grid(row=1, column=0, columnspan=2, sticky="nsew")
+        page.tkraise()
+        self.sidebar.grid_remove()
+        self.right_shell.grid_remove()
+        self.rates_controls.grid_remove()
+        for name in ("pack_window", "marathon_window", "conversion_page"):
+            other = getattr(self, name, None)
+            if other is not None and other is not page and other.winfo_exists() and hasattr(other, "active"):
+                other.active = False
+                other.grid_remove()
+        self.update_follow_worker()
         self.grid_columnconfigure(0, weight=1, minsize=0)
         self.grid_columnconfigure(1, weight=0, minsize=0)
-        page.active = True
-        page.grid(row=0, column=0, rowspan=2, columnspan=2, sticky="nsew")
+        self.grid_rowconfigure(1, weight=1)
 
     def back_from_pack(self):
         popover = getattr(self, "_active_popover", None)
         if popover is not None and popover.winfo_exists():
             popover.destroy()
-        for name in ("pack_window", "marathon_window"):
+        self._set_active_tab("rates")
+        self.grid_columnconfigure(1, weight=1, minsize=440)
+        self.right_shell.grid()
+        self.rates_controls.grid()
+        self._apply_sidebar()
+        for name in ("pack_window", "marathon_window", "conversion_page"):
             page = getattr(self, name, None)
             if page is not None and page.winfo_exists() and hasattr(page, "active"):
                 page.active = False
                 page.grid_remove()
-        self.grid_columnconfigure(1, weight=1, minsize=440)
-        for widget in getattr(self, "_main_widgets", []):
-            widget.grid()
-        self._apply_sidebar()
+        self.update_follow_worker()
 
     def _apply_sidebar(self):
         if self.sidebar_expanded:
@@ -1969,9 +2099,34 @@ class App(ctk.CTk):
         c = self.chart_canvas
         w = max(300, c.winfo_width())
         rates = self.parse_rates(silent=True) if hasattr(self, "rates_var") else []
+        m = self.selected
+        card_od = None
+        ln_tag = ln_transform.mode_tag(*self._ln_settings()) if hasattr(self, "ln_mode_var") else ""
+        if m:
+            card_od = str(m['od'])
+            if hasattr(self, "od_override_enabled") and self.od_override_enabled.get():
+                try:
+                    card_od = format(self._od_override(), "g")
+                except ValueError:
+                    card_od = "?"
+        card_key = (
+            w,
+            id(self.background_image),
+            m.get("path") if m else None,
+            m.get("title") if m else None,
+            m.get("version") if m else None,
+            m.get("creator") if m else None,
+            m.get("keys") if m else None,
+            m.get("bpm") if m else None,
+            card_od,
+            ln_tag,
+            tuple(rates),
+        )
+        if card_key == getattr(self, "_card_key", None):
+            return
+        self._card_key = card_key
         columns = max(1, (w - 40) // 76)
         c.delete("all")
-        m = self.selected
         title = m["title"] if m else "Choose a chart to begin"
         title_item = c.create_text(22, 18, text=title, fill="white", anchor="nw",
                                    width=w-44, font=("Poppins", 24, "bold"))
@@ -2002,14 +2157,7 @@ class App(ctk.CTk):
             if not hasattr(self, "_badge_font"):
                 self._badge_font = tkfont.Font(family="Poppins", size=14, weight="bold")
             badge_font = self._badge_font
-            card_od = str(m['od'])
-            if hasattr(self, "od_override_enabled") and self.od_override_enabled.get():
-                try:
-                    card_od = format(self._od_override(), "g")
-                except ValueError:
-                    card_od = "?"
             badges = [f"{m['keys']}K", f"{m['bpm']} BPM", f"OD {card_od}"]
-            ln_tag = ln_transform.mode_tag(*self._ln_settings()) if hasattr(self, "ln_mode_var") else ""
             if ln_tag:
                 badges.append(ln_tag)
             for idx, text in enumerate(badges):
@@ -2158,6 +2306,7 @@ class App(ctk.CTk):
             ln_gap=ln_gap,
         )
         save_json(CONFIG_PATH, self.cfg)
+        self._hide_result_card()
         self.busy = True
         self.gen_btn.configure(state="disabled", text="Creating rates…")
         self._set_progress(0)
@@ -2181,6 +2330,20 @@ class App(ctk.CTk):
                 self.q.put(("error", str(e)))
 
         threading.Thread(target=work, daemon=True).start()
+
+    def _show_result_card(self, title, subtitle, folder):
+        self.last_output_folder = folder
+        self.result_title.configure(text=title)
+        self.result_sub.configure(text=subtitle)
+        self.open_folder_btn.configure(state="normal" if folder else "disabled")
+        self.result_card.grid(row=2, column=0, sticky="ew", padx=18, pady=(4, 6))
+
+    def _hide_result_card(self):
+        self.result_card.grid_remove()
+
+    def open_last_output_folder(self):
+        if self.last_output_folder and not open_folder(self.last_output_folder):
+            self.status.configure(text=f"Could not open folder: {self.last_output_folder}")
 
     def _log(self, s):
         self.log.configure(state="normal")
@@ -2212,6 +2375,11 @@ class App(ctk.CTk):
                                    if created else f"All {reused} map(s) already exist; no new difficulty was added.")
                         for output in outputs:
                             self._log(f"{'Created' if output['created'] else 'Already exists'}: {output['version']}\nSaved at: {output['path']}")
+                        folder = os.path.dirname(outputs[0]["path"])
+                        title = (f"Created {created} rate{'s' if created != 1 else ''}"
+                                 if created else f"All {reused} rate{'s' if reused != 1 else ''} already existed")
+                        sub = f"{os.path.basename(folder)} · Press F5 in osu! song select"
+                        self._show_result_card(title, sub, folder)
                     else:
                         message = "Conversion finished."
                     self.status.configure(text=message)
@@ -2219,6 +2387,7 @@ class App(ctk.CTk):
                     if created or getattr(self, '_scan_selection', None):
                         self.start_scan(completion_message=message)
                 elif k == "error":
+                    self._hide_result_card()
                     self._set_progress(self.progress.get(), failed=True)
                     self.logs_expanded = True
                     self._apply_logs()

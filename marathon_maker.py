@@ -1,12 +1,14 @@
 """Marathon maker page: pick charts in order, set rate/break per chart and arrange the collage background."""
 import math
 import os
+import sys
 import threading
 import tkinter as tk
 
 import customtkinter as ctk
 from PIL import Image, ImageDraw, ImageFont, ImageTk
 
+import drafts
 import marathon_backend as mb
 from pack_backend import background_path, validate_settings
 from pack_maker import PackMaker, Popover
@@ -41,9 +43,25 @@ def clock(ms):
 
 class MarathonSetup(Popover):
     def __init__(self, app):
-        super().__init__(app, app.marathon_btn, 'New marathon', width=500, height=440)
+        core = sys.modules[app.__class__.__module__]
+        self._core = core
+        draft = drafts.load_draft(drafts.draft_path(core.CONFIG_PATH, 'marathon'))
+        super().__init__(app, app.marathon_btn, 'New marathon', width=500, height=515 if draft is not None else 440)
         self.name = tk.StringVar(); self.creator = tk.StringVar(value=app.cfg.get('pack_creator', ''))
         self.od = tk.StringVar(value='8'); self.hp = tk.StringVar(value='8')
+        if draft is not None:
+            self.draft_banner = ctk.CTkFrame(self.body, fg_color='#1a2640', corner_radius=12, border_width=1, border_color='#35528a')
+            self.draft_banner.pack(fill='x', padx=16, pady=(12, 0))
+            ctk.CTkLabel(self.draft_banner, text=f"Saved draft: {drafts.draft_summary(draft, 'songs')}", anchor='w',
+                         wraplength=420, font=ctk.CTkFont(size=12, weight='bold')).pack(fill='x', padx=12, pady=(10, 6))
+            btns = ctk.CTkFrame(self.draft_banner, fg_color='transparent')
+            btns.pack(fill='x', padx=12, pady=(0, 10))
+            self.resume_draft_btn = ctk.CTkButton(btns, text='Resume draft', width=130, height=28, fg_color=core.ACCENT,
+                                                  command=self.resume_draft)
+            self.resume_draft_btn.pack(side='left')
+            self.discard_draft_btn = ctk.CTkButton(btns, text='Discard', width=80, height=28, fg_color='#30394d',
+                                                   command=self.discard_draft)
+            self.discard_draft_btn.pack(side='left', padx=(8, 0))
         ctk.CTkLabel(self.body, text='Create a marathon', font=ctk.CTkFont(size=24, weight='bold')).pack(pady=(20, 10))
         for label, var in [('Marathon name', self.name), ('Creator', self.creator)]:
             ctk.CTkLabel(self.body, text=label, anchor='w').pack(fill='x', padx=24)
@@ -56,9 +74,29 @@ class MarathonSetup(Popover):
         self.error = ctk.CTkLabel(self.body, text='', text_color='#fb7185', wraplength=470); self.error.pack(padx=20)
         ctk.CTkButton(self.body, text='Open Marathon maker', command=self.submit).pack(pady=8)
 
+    def resume_draft(self):
+        core = self._core
+        draft = drafts.load_draft(drafts.draft_path(core.CONFIG_PATH, 'marathon'))
+        if draft is None:
+            self.discard_draft(); return
+        try: od = float(draft.get('od', 8))
+        except (TypeError, ValueError): od = 8.0
+        try: hp = float(draft.get('hp', 8))
+        except (TypeError, ValueError): hp = 8.0
+        name = str(draft.get('name') or '').strip() or 'Untitled Marathon'
+        creator = str(draft.get('creator') or '').strip()
+        self.destroy()
+        self.app.marathon_window = MarathonMaker(self.app, core, name, creator, od, hp, draft=draft)
+        self.app.show_pack_page(self.app.marathon_window, tab='marathon')
+
+    def discard_draft(self):
+        drafts.clear_draft(drafts.draft_path(self._core.CONFIG_PATH, 'marathon'))
+        banner = getattr(self, 'draft_banner', None)
+        if banner is not None and banner.winfo_exists():
+            banner.destroy()
+
     def submit(self):
-        import sys
-        core = sys.modules[self.app.__class__.__module__]
+        core = self._core
         try:
             name, creator, od, hp, folder = validate_settings(core, self.name.get(), self.creator.get(), self.od.get(), self.hp.get())
             if self.app.songs_dir and os.path.exists(os.path.join(self.app.songs_dir, folder)):
@@ -67,15 +105,15 @@ class MarathonSetup(Popover):
             self.error.configure(text=str(e)); return
         self.destroy()
         self.app.marathon_window = MarathonMaker(self.app, core, name, creator, od, hp)
-        self.app.show_pack_page(self.app.marathon_window)
+        self.app.show_pack_page(self.app.marathon_window, tab='marathon')
 
 
 class MarathonMaker(PackMaker):
     TITLE = 'Marathon maker'; CARDS_LABEL = 'Songs in play order'; BUILD_TEXT = 'Create marathon'
     RATES_DEFAULT = '1'; RATES_HINT = 'Rate for this song (1 = original). Add the same chart again for another rate.'
-    ADD_TEXT = 'Add song'; ARTIST_OPTIONS = False; SETTINGS_PREFIX = 'Marathon'
+    ADD_TEXT = 'Add song'; ARTIST_OPTIONS = False; SETTINGS_PREFIX = 'Marathon'; DRAFT_KIND = 'marathon'
 
-    def __init__(self, app, core, name, creator, od, hp):
+    def __init__(self, app, core, name, creator, od, hp, draft=None):
         super().__init__(app, core, name, creator, od, hp)
         self.bitrate = tk.StringVar(value=f"{app.cfg.get('bitrate', core.DEFAULT_BITRATE)} kbps")
         if self.bitrate.get() not in BITRATES:
@@ -124,7 +162,109 @@ class MarathonMaker(PackMaker):
         ctk.CTkButton(gaps, text='Apply to all', width=100, height=28, command=self.apply_break_to_all).pack(side='left', padx=8)
         self.cards = ctk.CTkScrollableFrame(right, fg_color='transparent', label_text=self.CARDS_LABEL)
         self.cards.grid(row=4, column=0, sticky='nsew', padx=4, pady=(4, 8)); self.cards.grid_columnconfigure(0, weight=1)
-        self.render_entries()
+        for var in (self.version, self.bitrate, self.default_break, self.per_row):
+            var.trace_add('write', self.schedule_draft_save)
+        if draft is not None:
+            self.restore_draft(draft)
+        else:
+            self.render_entries()
+
+    def serialize_draft(self):
+        return {
+            'version': 1,
+            'name': self.name.get(),
+            'creator': self.creator.get(),
+            'od': self.od.get(),
+            'hp': self.hp.get(),
+            'diff_version': self.version.get(),
+            'bitrate': self.bitrate.get(),
+            'default_break': self.default_break.get(),
+            'per_row': self.per_row.get(),
+            'songs_dir': self.songs.get(),
+            'entries': [
+                {
+                    'info': dict(e['info']),
+                    'rate': e['rate'].get(),
+                    'brk': e['brk'].get(),
+                    'pitch': bool(e['pitch']),
+                    'weight': e['weight'].get(),
+                    'row': e['row'].get(),
+                    'focus': float(e['focus'].get()),
+                    'focus_y': float(e['focus_y'].get()),
+                    'zoom': float(e['zoom'].get()),
+                    'image': e['image'],
+                }
+                for e in self.entries
+            ],
+        }
+
+    def _bind_entry_traces(self, entry):
+        for var in ('rate', 'brk', 'weight', 'row', 'focus', 'focus_y', 'zoom'):
+            entry[var].trace_add('write', lambda *_: (self.schedule_preview(), self.schedule_draft_save()))
+
+    def restore_draft(self, draft):
+        self._restoring_draft = True
+        skipped = 0
+        try:
+            if draft.get('diff_version'):
+                self.version.set(str(draft['diff_version']))
+            if draft.get('bitrate') in BITRATES:
+                self.bitrate.set(draft['bitrate'])
+            if draft.get('default_break') is not None:
+                self.default_break.set(str(draft['default_break']))
+            if draft.get('per_row') in PER_ROW:
+                self.per_row.set(draft['per_row'])
+            songs_dir = draft.get('songs_dir')
+            if songs_dir and os.path.isdir(songs_dir):
+                self.songs.set(songs_dir)
+            self.entries = []
+            for item in draft.get('entries', []):
+                info = dict(item.get('info') or {})
+                path = info.get('path')
+                if not path or not os.path.isfile(path):
+                    skipped += 1
+                    continue
+                try:
+                    length = mb.chart_length_ms(self.core, path)
+                except (OSError, ValueError):
+                    skipped += 1
+                    continue
+                try:
+                    map_thumb = load_thumb(background_path(self.core, info))
+                except (OSError, ValueError):
+                    map_thumb = None
+                custom_image = item.get('image')
+                if custom_image and os.path.isfile(custom_image):
+                    thumb = load_thumb(custom_image) or map_thumb
+                else:
+                    custom_image = None
+                    thumb = map_thumb
+                entry = dict(
+                    info=info,
+                    length=length,
+                    thumb=thumb,
+                    map_thumb=map_thumb,
+                    image=custom_image,
+                    pitch=bool(item.get('pitch', True)),
+                    rate=tk.StringVar(value=str(item.get('rate') or '1')),
+                    brk=tk.StringVar(value=str(item.get('brk') or self.default_break.get())),
+                    weight=tk.StringVar(value=str(item.get('weight') or 'Auto')),
+                    row=tk.StringVar(value=str(item.get('row') or 'Auto')),
+                    focus=tk.DoubleVar(value=float(item.get('focus', 0.5))),
+                    focus_y=tk.DoubleVar(value=float(item.get('focus_y', 0.5))),
+                    zoom=tk.DoubleVar(value=float(item.get('zoom', 1.0))),
+                )
+                self._bind_entry_traces(entry)
+                self.entries.append(entry)
+            self.render_entries()
+            self.draw_preview()
+            msg = f"Resumed draft ({len(self.entries)} song{'s' if len(self.entries) != 1 else ''})."
+            if skipped:
+                msg += f" Skipped {skipped} missing file(s)."
+            self.status.configure(text=msg)
+            self.draft_label.configure(text='Draft resumed')
+        finally:
+            self._restoring_draft = False
 
     # ---- songs ---- #
     def add(self):
@@ -149,9 +289,9 @@ class MarathonMaker(PackMaker):
                      rate=tk.StringVar(value=format(rate, 'g')), brk=tk.StringVar(value=self.default_break.get()),
                      weight=tk.StringVar(value='Auto'), row=tk.StringVar(value='Auto'),
                      focus=tk.DoubleVar(value=0.5), focus_y=tk.DoubleVar(value=0.5), zoom=tk.DoubleVar(value=1.0))
-        for var in ('rate', 'brk', 'weight', 'row', 'focus', 'focus_y', 'zoom'):
-            entry[var].trace_add('write', lambda *_: self.schedule_preview())
+        self._bind_entry_traces(entry)
         self.entries.append(entry); self.render_entries()
+        self.schedule_draft_save()
         self.status.configure(text=f"Added {info['title']} at {format(rate, 'g')}x.")
 
     def remove(self, entry):
@@ -170,12 +310,14 @@ class MarathonMaker(PackMaker):
         self.entries.insert(j, self.entries.pop(i))
         self.selected_tile = j
         self.render_entries()
+        self.schedule_draft_save()
 
     def toggle_pitch(self, entry):
         if self.busy:
             return
         entry['pitch'] = not entry['pitch']
         entry['card'].pitch_button.configure(fg_color=self.core.ACCENT if entry['pitch'] else '#424752')
+        self.schedule_draft_save()
 
     def render_entries(self):
         # Reuse existing cards: building customtkinter dropdowns is slow (~1 s for 7 songs),
@@ -235,6 +377,7 @@ class MarathonMaker(PackMaker):
         for entry in self.entries:
             entry['weight'].set('Auto'); entry['row'].set('Auto')
         self.schedule_preview()
+        self.schedule_draft_save()
 
     def reset_crop(self, index):
         entry = self.entries[index]
@@ -252,6 +395,7 @@ class MarathonMaker(PackMaker):
             entry['image'], entry['thumb'] = path, thumb
         self.reset_crop(index)
         self.schedule_preview()
+        self.schedule_draft_save()
 
     def collage(self, size, order=None):
         """Rendered preview image and tile rectangles at `size`.
@@ -387,6 +531,7 @@ class MarathonMaker(PackMaker):
         bitrate = int(self.bitrate.get().split()[0]); version = self.version.get()
         self.app.cfg.update(pack_creator=creator, marathon_per_row=self.per_row.get())
         self.core.save_json(self.core.CONFIG_PATH, self.app.cfg)
+        self.hide_result_card()
         self.busy = True; self.build_button.configure(state='disabled')
         self.progress.configure(progress_color=self.core.ACCENT); self.progress.set(0)
         self.status.configure(text='Preparing marathon…')
