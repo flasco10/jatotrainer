@@ -10,6 +10,20 @@ public sealed class PreviewAudioPlayer : IDisposable
     private readonly object _sync = new();
     private readonly Stopwatch _clock = new();
     private readonly List<string> _tempFiles = new();
+    private static readonly string TempDir = Path.Combine(Path.GetTempPath(), "jatotrainer-preview");
+
+    // Decoded preview WAVs (~40 MB each) used to be deleted only on a clean exit, so a crash or a killed process left
+    // them behind for good. Sweep leftovers once per run; a file another running copy has open just fails to delete.
+    static PreviewAudioPlayer()
+    {
+        try
+        {
+            if (Directory.Exists(TempDir))
+                foreach (var file in Directory.EnumerateFiles(TempDir, "*.wav"))
+                    try { File.Delete(file); } catch { /* in use by another instance */ }
+        }
+        catch { /* temp folder unreadable: nothing to clean */ }
+    }
 
     private CancellationTokenSource? _loadCts;
     private WaveOutEvent? _output;
@@ -150,9 +164,9 @@ public sealed class PreviewAudioPlayer : IDisposable
             return;
         }
 
-        var tempDir = Path.Combine(Path.GetTempPath(), "jatotrainer-preview");
-        Directory.CreateDirectory(tempDir);
-        var wavPath = Path.Combine(tempDir, $"{Guid.NewGuid():N}.wav");
+        CleanupTempFiles();  // earlier decodes from this session; the one still playing is kept and retried next time
+        Directory.CreateDirectory(TempDir);
+        var wavPath = Path.Combine(TempDir, $"{Guid.NewGuid():N}.wav");
         lock (_sync)
         {
             _tempFiles.Add(wavPath);
@@ -381,6 +395,8 @@ public sealed class PreviewAudioPlayer : IDisposable
             }
             catch
             {
+                lock (_sync)
+                    _tempFiles.Add(path);  // still open: try again on the next cleanup
             }
         }
     }

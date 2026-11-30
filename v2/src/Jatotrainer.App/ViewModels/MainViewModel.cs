@@ -151,11 +151,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _cardTitle = "Choose a chart to begin";
     [ObservableProperty] private string _cardDifficulty = "Your chart. Your pace.";
     [ObservableProperty] private string _cardMapper = "";
-    [ObservableProperty] private string _cardSubtitle = "Select a chart in the sidebar, or detect your current osu! selection.";
     [ObservableProperty] private Bitmap? _cardBackground;
     [ObservableProperty] private IReadOnlyList<BadgeItem> _cardBadges = [];
     [ObservableProperty] private IReadOnlyList<string> _cardRateBadges = [];
-    [ObservableProperty] private string _cardRatesHeading = "Choose or enter rates below";
 
     [ObservableProperty] private string _ratesText = "1.1, 1.2, 1.3";
     [ObservableProperty] private string _ratesWarning = "";
@@ -293,7 +291,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             CardTitle = "Choose a chart to begin";
             CardDifficulty = "Your chart. Your pace.";
             CardMapper = "";
-            CardSubtitle = "Select a chart in the sidebar, or detect your current osu! selection.";
             CardBackground = null;
         }
         else
@@ -301,7 +298,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             CardTitle = value.Title;
             CardDifficulty = value.Version.Trim(' ', '<', '>', '‹', '›');
             CardMapper = $" · by {value.Creator}";
-            CardSubtitle = $"{value.Artist} · {value.Title} · mapped by {value.Creator}";
             LoadBackgroundAsync(value.Path);
             LoadChartHpAsync(value.Path);
         }
@@ -526,7 +522,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         UpdateSliderLabel();
         CardRateBadges = rates.Select(RateBuilder.FormatRate).ToList();
-        CardRatesHeading = rates.Count > 0 ? "Rates being created:" : "Choose or enter rates below";
 
         var bpmStr = SelectedMap is not null && rates.Count > 0
             ? string.Join(", ", rates.Select(r => Math.Round(SelectedMap.Bpm * r).ToString(CultureInfo.InvariantCulture)))
