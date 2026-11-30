@@ -106,22 +106,39 @@ public static class OsuImport
         return false;
     }
 
-    /// <summary>Send a set folder to a running osu!stable. If osu! isn't running nothing is sent: it picks up new
-    /// folders by itself on start, and the app shouldn't launch the game on its own.</summary>
+    /// <summary>Send a set folder to osu!stable. Running: it imports the .osz at once. Closed: the .osz waits in the
+    /// Songs folder, which osu! imports on its next start (a new folder alone would need F5). The app never launches the game.</summary>
     public static OsuSendResult SendFolder(string setFolder, string? songsDir)
     {
         if (FindStableExe(songsDir) is null)
             return OsuSendResult.Unavailable;
         if (!IsStableRunning(songsDir))
-            return OsuSendResult.OsuNotRunning;
+            return QueueForNextStart(setFolder) ? OsuSendResult.Queued : OsuSendResult.Unavailable;
         return Send(PackFolder(setFolder), songsDir) ? OsuSendResult.Sent : OsuSendResult.Unavailable;
+    }
+
+    /// <summary>Puts the set's .osz in the Songs folder the set lives in, for osu! to import when it starts.
+    /// Packed in the outbox first so the old-file cleanup never touches the user's own .osz files in Songs.</summary>
+    public static bool QueueForNextStart(string setFolder, string? outboxDir = null)
+    {
+        try
+        {
+            var songs = Path.GetDirectoryName(Path.GetFullPath(setFolder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))!;
+            var osz = PackFolder(setFolder, outboxDir);
+            File.Copy(osz, Path.Combine(songs, Path.GetFileName(osz)), overwrite: true);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     /// <summary>The short status shown after a build for each outcome.</summary>
     public static string Describe(OsuSendResult result) => result switch
     {
         OsuSendResult.Sent => "Sent to osu!",
-        OsuSendResult.OsuNotRunning => "osu! will load it when it starts",
+        OsuSendResult.Queued => "osu! imports it next time it starts",
         _ => "Press F5 in osu! song select",
     };
 }
@@ -129,6 +146,6 @@ public static class OsuImport
 public enum OsuSendResult
 {
     Sent,
-    OsuNotRunning,
+    Queued,
     Unavailable,
 }
