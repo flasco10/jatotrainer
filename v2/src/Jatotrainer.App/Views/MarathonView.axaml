@@ -210,7 +210,8 @@
                           </StackPanel>
                           <StackPanel Grid.Column="2" Margin="0,0,6,0" Spacing="2">
                             <TextBlock Text="Weight" FontSize="11" Foreground="#94a3b8" />
-                            <TextBox Classes="cardfield" Text="{Binding WeightText}" />
+                            <TextBox Classes="cardfield" Text="{Binding WeightText}"
+                                     ToolTip.Tip="Tile width in the background. Auto = equal (or by song length if that option is on); 2 = twice as wide as 1." />
                           </StackPanel>
                           <StackPanel Grid.Column="3" Margin="0,0,8,0" Spacing="2">
                             <TextBlock Text="Row" FontSize="11" Foreground="#94a3b8" />
