@@ -126,7 +126,7 @@
                 <DataTemplate x:DataType="vm:PackEntryItem">
                   <Border Margin="0,0,0,8" Classes="queuecard">
                     <StackPanel Spacing="6">
-                      <Grid ColumnDefinitions="*,Auto,Auto,Auto">
+                      <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto">
                         <StackPanel Grid.Column="0" Margin="0,0,8,0">
                           <Grid ColumnDefinitions="Auto,*">
                             <Border Grid.Column="0" MinWidth="22" Height="18" Margin="0,0,7,0" Padding="5,0"
@@ -139,9 +139,13 @@
                           </Grid>
                           <TextBlock Text="{Binding MetaLine}" FontSize="11" Foreground="#94a3b8" TextTrimming="CharacterEllipsis" />
                         </StackPanel>
-                        <Button Grid.Column="1" Classes="subtle" Content="↑" Command="{Binding MoveUpCommand}" Padding="8,3" Margin="0,0,4,0" />
-                        <Button Grid.Column="2" Classes="subtle" Content="↓" Command="{Binding MoveDownCommand}" Padding="8,3" Margin="0,0,4,0" />
-                        <Button Grid.Column="3" Classes="subtle" Content="✕" Command="{Binding RemoveCommand}" Padding="8,3" />
+                        <Button Grid.Column="1" Classes="subtle" Content="Preview" Padding="10,2" Margin="0,0,4,0" FontSize="11.5"
+                                  ToolTip.Tip="Play this chart at this card's rate and pitch"
+                                  Command="{Binding $parent[ItemsControl].((vm:PackViewModel)DataContext).PreviewEntryCommand}"
+                                  CommandParameter="{Binding}" />
+                          <Button Grid.Column="2" Classes="subtle" Content="↑" Command="{Binding MoveUpCommand}" Padding="8,3" Margin="0,0,4,0" />
+                        <Button Grid.Column="3" Classes="subtle" Content="↓" Command="{Binding MoveDownCommand}" Padding="8,3" Margin="0,0,4,0" />
+                        <Button Grid.Column="4" Classes="subtle" Content="✕" Command="{Binding RemoveCommand}" Padding="8,3" />
                       </Grid>
 
                       <Grid ColumnDefinitions="95,*,*,Auto">

@@ -29,6 +29,27 @@ public sealed partial class MainWindow : Window
                                   area.Y + (int)((area.Height - Height * scale) / 2));
     }
 
+    private PreviewWindow? _cardPreviewWindow;
+
+    // One preview window for Pack / Marathon cards; previewing another card reuses it. Closing hands the preview back to Rates.
+    private void OpenCardPreviewWindow()
+    {
+        if (_cardPreviewWindow is null)
+        {
+            _cardPreviewWindow = new PreviewWindow { DataContext = _vm };
+            _cardPreviewWindow.Closed += (_, _) =>
+            {
+                _cardPreviewWindow = null;
+                _vm.EndCardPreview();
+            };
+            _cardPreviewWindow.Show(this);
+        }
+        else
+        {
+            _cardPreviewWindow.Activate();
+        }
+    }
+
     // Reopen where it was left, but only if the title bar would land on a screen (monitors get unplugged or moved).
     private void RestoreWindow()
     {
@@ -51,6 +72,7 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
         FitToScreen();
         RestoreWindow();
+        vm.OpenCardPreviewWindow = OpenCardPreviewWindow;
         Closing += (_, _) =>
         {
             if (WindowState == WindowState.Normal)
