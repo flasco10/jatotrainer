@@ -18,7 +18,8 @@ public delegate Task AudioEncoderDelegate(
     double rate,
     bool pitch,
     int bitrate,
-    CancellationToken ct);
+    CancellationToken ct,
+    double? endSeconds);
 
 public static class FfmpegService
 {
@@ -142,12 +143,15 @@ public static class FfmpegService
         double rate,
         bool pitch,
         int bitrate = 192,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        double? endSeconds = null)
     {
         if (bitrate is < 32 or > 320)
             throw new ArgumentOutOfRangeException(nameof(bitrate), "MP3 bitrate must be between 32 and 320 kbps.");
 
         var filter = Math.Abs(rate - 1.0) < 1e-9 ? "aresample=44100" : BuildRateFilter(rate, pitch);
+        if (endSeconds is > 0)  // cut after the rate change, so the time is in the output's (rate-scaled) timeline
+            filter += $",atrim=end={endSeconds.Value.ToString("0.###", CultureInfo.InvariantCulture)}";
         var args = new[]
         {
             "-nostdin", "-y", "-loglevel", "error", "-i", sourcePath,
@@ -389,8 +393,15 @@ public sealed class RateGenerator
         var records = _cache.Load();
         var sourceHash = AudioCache.FileSha256(srcAudio);
 
+        // Rate audio only has to cover the chart. Cutting it a few seconds after the last note keeps sets under
+        // Bancho's upload limit (5 MB + 10 MB per minute of the shortest difficulty), which full-length audio per rate
+        // breaks for short charts cut from long songs. Only the end is cut, so no note timing moves.
+        var chartEndMs = request.TrimAudio ? ChartEndMs(doc) : 0;
+        double? EndSecondsFor(double rate) => chartEndMs > 0 ? (chartEndMs / rate + TrimTailMs) / 1000.0 : null;
+
         string IdentityFor(double rate)
-            => $"mmr-audio-v3-cbr{request.Bitrate}:{sourceHash}:{rate.ToString("R", CultureInfo.InvariantCulture)}:{request.Pitch}";
+            => $"mmr-audio-v4-cbr{request.Bitrate}:{sourceHash}:{rate.ToString("R", CultureInfo.InvariantCulture)}:{request.Pitch}"
+               + $":end{EndSecondsFor(rate)?.ToString("0.###", CultureInfo.InvariantCulture) ?? "full"}";
 
         var knownIdentities = records.Values.Select(r => r.Identity).ToHashSet(StringComparer.Ordinal);
         var jobs = new Dictionary<double, (string TempPath, Task Task)>();
@@ -400,7 +411,7 @@ public sealed class RateGenerator
             if (string.IsNullOrEmpty(ffmpegPath))
                 throw new InvalidOperationException("FFmpeg not found. Install FFmpeg and add it to PATH, then restart Jatotrainer. No beatmap was written.");
             var temp = Path.Combine(folder, $".mmr-{Guid.NewGuid():N}.mp3");
-            var task = _encoder(ffmpegPath, srcAudio, temp, rate, request.Pitch, request.Bitrate, ct);
+            var task = _encoder(ffmpegPath, srcAudio, temp, rate, request.Pitch, request.Bitrate, ct, EndSecondsFor(rate));
             return (temp, task);
         }
 
@@ -529,6 +540,30 @@ public sealed class RateGenerator
                 }
             }
         }
+    }
+
+    /// <summary>Audio kept after the chart's end. Also covers Notes → LN turning the last note into a hold (one beat at most).</summary>
+    public const double TrimTailMs = 3000;
+
+    /// <summary>Latest moment the chart needs audio for, in original-rate ms: the last note or hold end, or the
+    /// song-select preview point if that comes later. 0 when the chart has no notes (then nothing is trimmed).</summary>
+    public static double ChartEndMs(OsuDocument doc)
+    {
+        double end = 0;
+        foreach (var line in doc.GetSection("HitObjects"))
+        {
+            var p = line.Split(',');
+            if (p.Length < 5 || !double.TryParse(p[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var t))
+                continue;
+            if (int.TryParse(p[3], out var typ) && (typ & 128) != 0 && p.Length > 5
+                && double.TryParse(p[5].Split(':')[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var holdEnd))
+                t = Math.Max(t, holdEnd);
+            end = Math.Max(end, t);
+        }
+        if (end > 0 && double.TryParse(OsuFile.GetKv(doc.GetSection("General"), "PreviewTime"),
+                NumberStyles.Float, CultureInfo.InvariantCulture, out var preview))
+            end = Math.Max(end, preview);
+        return end;
     }
 
     private static (string FileName, bool Created) PublishUnique(string folder, string fileName, string data)

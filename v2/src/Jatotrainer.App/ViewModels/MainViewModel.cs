@@ -104,6 +104,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _formatText = _config.Format;
         _pitchEnabled = _config.Pitch;
         _scaleOdEnabled = _config.ScaleOd;
+        _trimRateAudio = _config.TrimRateAudio;
         _fixedOdEnabled = _config.OdOverrideEnabled;
         _fixedOdText = _config.OdOverride;
         _fixedHpEnabled = _config.HpOverrideEnabled;
@@ -165,6 +166,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _previewText = "";
     [ObservableProperty] private bool _pitchEnabled = true;
     [ObservableProperty] private bool _scaleOdEnabled;
+    [ObservableProperty] private bool _trimRateAudio = true;
     [ObservableProperty] private bool _fixedOdEnabled = true;
     [ObservableProperty] private string _fixedOdText = "8";
     [ObservableProperty] private bool _fixedHpEnabled;
@@ -962,6 +964,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _config.Format = FormatText;
         _config.Pitch = PitchEnabled;
         _config.ScaleOd = ScaleOdEnabled;
+        _config.TrimRateAudio = TrimRateAudio;
         _config.OdOverrideEnabled = FixedOdEnabled;
         _config.OdOverride = FixedOdText;
         _config.HpOverrideEnabled = FixedHpEnabled;
@@ -990,7 +993,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             Bitrate: CurrentBitrate,
             LnMode: CurrentLnMode,
             LnDensity: CurrentLnDensity,
-            LnGap: CurrentLnGap);
+            LnGap: CurrentLnGap,
+            TrimAudio: TrimRateAudio);
 
         try
         {

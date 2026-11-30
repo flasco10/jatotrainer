@@ -42,7 +42,7 @@ public sealed class RateGeneratorTests : IDisposable
     [Fact]
     public async Task OriginalRateWithLnSkipsFfmpegAndUsesOriginalAudio()
     {
-        var generator = new RateGenerator(new AudioCache(_cachePath), (_, _, _, _, _, _, _) =>
+        var generator = new RateGenerator(new AudioCache(_cachePath), (_, _, _, _, _, _, _, _) =>
             throw new InvalidOperationException("Must not invoke encoder for 1x rate"));
 
         var req = new RateGenerationRequest(_info, [1.0], "{diff} ({rate}x)", Pitch: false, ScaleOd: false,
@@ -64,7 +64,7 @@ public sealed class RateGeneratorTests : IDisposable
     {
         var calls = 0;
         var cache = new AudioCache(_cachePath);
-        var generator = new RateGenerator(cache, async (_, _, dst, rate, pitch, bitrate, ct) =>
+        var generator = new RateGenerator(cache, async (_, _, dst, rate, pitch, bitrate, ct, _) =>
         {
             await File.WriteAllTextAsync(dst, $"{rate}:{pitch}:{bitrate}", ct);
             Interlocked.Increment(ref calls);
@@ -82,7 +82,7 @@ public sealed class RateGeneratorTests : IDisposable
         Assert.Equal("Hard (1.25x) [FullLN 1/4]", first[0].Version);
         Assert.Equal("Hard (1.25x) [NoLN]", second[0].Version);
 
-        var failingGen = new RateGenerator(cache, async (_, _, dst, rate, _, _, ct) =>
+        var failingGen = new RateGenerator(cache, async (_, _, dst, rate, _, _, ct, _) =>
         {
             await File.WriteAllTextAsync(dst, "partial", ct);
             if (Math.Abs(rate - 1.1) < 1e-9)
@@ -92,5 +92,36 @@ public sealed class RateGeneratorTests : IDisposable
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             failingGen.GenerateAsync(new RateGenerationRequest(_info, [1.1, 1.3], "{diff} ({rate}x)", false, false), "fake"));
         Assert.Empty(Directory.GetFiles(_root, ".mmr-*"));
+    }
+
+    [Fact]
+    public async Task RateAudioIsCutThreeSecondsAfterTheLastNote()
+    {
+        var ends = new List<double?>();
+        var generator = new RateGenerator(new AudioCache(_cachePath), async (_, _, dst, _, _, _, ct, end) =>
+        {
+            lock (ends) ends.Add(end);
+            await File.WriteAllTextAsync(dst, $"audio {end}", ct);
+        });
+
+        // Sample map: last hold ends at 3000 ms (preview at 2000). At 1.25x that's 2400 ms, plus the 3 s tail.
+        await generator.GenerateAsync(new RateGenerationRequest(_info, [1.25], "{diff} ({rate}x)", false, false), "fake");
+        Assert.Equal(5.4, ends.Single()!.Value, 3);
+
+        // Turned off: full-length audio, and it isn't mistaken for the trimmed file in the cache.
+        await generator.GenerateAsync(
+            new RateGenerationRequest(_info, [1.25], "{diff} ({rate}x)", false, false, TrimAudio: false), "fake");
+        Assert.Equal(2, ends.Count);
+        Assert.Null(ends[1]);
+    }
+
+    [Fact]
+    public void ChartEndUsesHoldEndsAndALaterPreviewPoint()
+    {
+        Assert.Equal(3000, RateGenerator.ChartEndMs(OsuFile.ParseText(RateBuilderTests.SampleMap)));
+        var latePreview = RateBuilderTests.SampleMap.Replace("PreviewTime: 2000", "PreviewTime: 9000");
+        Assert.Equal(9000, RateGenerator.ChartEndMs(OsuFile.ParseText(latePreview)));
+        var noNotes = RateBuilderTests.SampleMap[..RateBuilderTests.SampleMap.IndexOf("[HitObjects]")] + "[HitObjects]\n";
+        Assert.Equal(0, RateGenerator.ChartEndMs(OsuFile.ParseText(noNotes)));
     }
 }
