@@ -1,0 +1,467 @@
+using System.Collections.ObjectModel;
+using System.Globalization;
+using Avalonia.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Jatotrainer.App.Audio;
+using Jatotrainer.Core.Models;
+using Jatotrainer.Core.Osu;
+using Jatotrainer.Core.Preview;
+using Jatotrainer.Core.Transform;
+
+namespace Jatotrainer.App.ViewModels;
+
+public sealed partial class PreviewViewModel : ObservableObject, IDisposable
+{
+    private readonly PreviewAudioPlayer _player = new();
+    private readonly DispatcherTimer _tickTimer;
+
+    private CancellationTokenSource? _buildCts;
+    private BeatmapInfo? _map;
+    private double _targetRate = 1.0;
+    private bool _pitch = true;
+    private LnMode _lnMode = LnMode.Off;
+    private LnDensity _lnDensity = LnDensity.Head;
+    private LnGap _lnGap = LnGap.Beat1_4;
+    private bool _isTabActive;
+    private bool _needsRebuild;
+    private bool _updatingTimeFromTick;
+    private bool _userPickedSkin;
+    private bool _suppressPrefsChanged;
+    private int _lastFormattedSecond = -1;
+    private string? _lastOsuRoot;
+    private bool _disposed;
+
+    public event Action? PreferencesChanged;
+
+    public ObservableCollection<SkinEntry> Skins { get; } = new();
+
+    [ObservableProperty] private ChartPreviewData? _chart;
+    [ObservableProperty] private ManiaSkinConfig? _activeSkin;
+    [ObservableProperty] private SkinEntry? _selectedSkin;
+    [ObservableProperty] private double _currentTimeMs;
+    [ObservableProperty] private double _durationMs = 1000.0;
+    [ObservableProperty] private int _noteSpeed = 26;
+    [ObservableProperty] private bool _isUpscroll;
+    [ObservableProperty] private double _dimOpacity = 0.78;
+    [ObservableProperty] private double _volume = 0.7;
+    [ObservableProperty] private bool _isPlaying;
+    [ObservableProperty] private bool _useTransformedPreview = true;
+    [ObservableProperty] private string _headerTitle = "Select a beatmap";
+    [ObservableProperty] private string _headerSubtitle = "Pick a chart in the library to preview it";
+    [ObservableProperty] private string _statsText = "";
+    [ObservableProperty] private string _audioStatus = "No chart";
+    [ObservableProperty] private string _peakNpsLabel = "Peak 0.0 NPS";
+
+    public double EffectiveApproachMs =>
+        ChartPreviewData.ComputeApproachTimeMs(NoteSpeed, ActiveSkin?.HitPosition ?? ChartPreviewData.DefaultHitPosition);
+
+    public string CurrentTimeText => FormatTime(CurrentTimeMs);
+    public string DurationText => FormatTime(DurationMs);
+    public string PlayButtonText => IsPlaying ? "Pause" : "Play";
+    public string NoteSpeedLabel => $"Notespeed {NoteSpeed} ({Math.Round(EffectiveApproachMs)} ms)";
+    public string DimPercentLabel => $"{Math.Round(DimOpacity * 100)}%";
+    public string VolumePercentLabel => $"{Math.Round(Volume * 100)}%";
+    public string CompareButtonText => UseTransformedPreview ? "Showing: your rate + LN ⇄" : "Showing: original 1.0x ⇄";
+
+    public PreviewViewModel()
+    {
+        _player.Volume = (float)_volume;
+        _player.PlaybackEnded += () => Dispatcher.UIThread.Post(OnAudioEnded);
+
+        _tickTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(16), DispatcherPriority.Render, (_, _) => OnTick());
+        RefreshSkins(null);
+    }
+
+    public void LoadPreferences(int noteSpeed, double dimOpacity, double volume, string? skinName)
+    {
+        _suppressPrefsChanged = true;
+        try
+        {
+            NoteSpeed = Math.Clamp(noteSpeed, 1, 40);
+            DimOpacity = Math.Clamp(dimOpacity, 0.2, 0.96);
+            Volume = Math.Clamp(volume, 0.0, 1.0);
+
+            if (!string.IsNullOrWhiteSpace(skinName))
+            {
+                var match = Skins.FirstOrDefault(s => s.Name.Equals(skinName, StringComparison.OrdinalIgnoreCase));
+                if (match is not null)
+                {
+                    _userPickedSkin = true;
+                    SelectedSkin = match;
+                }
+            }
+        }
+        finally
+        {
+            _suppressPrefsChanged = false;
+        }
+    }
+
+    public void RefreshSkins(string? songsDir)
+    {
+        var osuRoot = SongsScanner.FindOsuRoot(songsDir);
+        if (string.Equals(osuRoot, _lastOsuRoot, StringComparison.OrdinalIgnoreCase) && Skins.Count > 0)
+            return;
+
+        _lastOsuRoot = osuRoot;
+        var prevName = _userPickedSkin ? SelectedSkin?.Name : null;
+        var discovered = OsuSkinLoader.DiscoverSkins(osuRoot);
+
+        Skins.Clear();
+        foreach (var s in discovered)
+            Skins.Add(s);
+
+        SkinEntry? next = null;
+        if (!string.IsNullOrEmpty(prevName))
+            next = discovered.FirstOrDefault(s => s.Name.Equals(prevName, StringComparison.OrdinalIgnoreCase));
+
+        if (next is null)
+        {
+            var cfgSkin = OsuSkinLoader.ReadActiveSkinName(osuRoot);
+            if (!string.IsNullOrEmpty(cfgSkin))
+                next = discovered.FirstOrDefault(s => s.Name.Equals(cfgSkin, StringComparison.OrdinalIgnoreCase));
+        }
+
+        next ??= discovered.FirstOrDefault(s => s.BuiltInStyle == BuiltInSkinStyle.None)
+                 ?? OsuSkinLoader.BuiltInBars;
+
+        SelectedSkin = next;
+    }
+
+    public void SyncContext(
+        BeatmapInfo? map,
+        double rate,
+        bool pitch,
+        LnMode lnMode,
+        LnDensity lnDensity,
+        LnGap lnGap,
+        bool isTabActive)
+    {
+        var mapChanged = !string.Equals(_map?.Path, map?.Path, StringComparison.OrdinalIgnoreCase);
+        var transformChanged =
+            Math.Abs(_targetRate - rate) >= 1e-6 ||
+            _pitch != pitch ||
+            _lnMode != lnMode ||
+            _lnDensity != lnDensity ||
+            _lnGap != lnGap;
+
+        _map = map;
+        _targetRate = Math.Clamp(rate, 0.1, 5.0);
+        _pitch = pitch;
+        _lnMode = lnMode;
+        _lnDensity = lnDensity;
+        _lnGap = lnGap;
+
+        var tabJustOpened = !_isTabActive && isTabActive;
+        _isTabActive = isTabActive;
+
+        if (!isTabActive && IsPlaying)
+            Pause();
+
+        if (mapChanged || transformChanged)
+        {
+            if (mapChanged)
+                Pause();
+            _needsRebuild = true;
+        }
+
+        if (_isTabActive && (_needsRebuild || tabJustOpened && Chart is null && _map is not null))
+        {
+            _needsRebuild = false;
+            _ = RebuildAsync(resetPosition: mapChanged);
+        }
+        else if (map is null)
+        {
+            ApplyEmptyState();
+        }
+    }
+
+    partial void OnSelectedSkinChanged(SkinEntry? value)
+    {
+        if (value is not null && Skins.Contains(value) && !_suppressPrefsChanged)
+            _userPickedSkin = true;
+
+        var keys = Chart?.Keys ?? _map?.Keys ?? 4;
+        var loaded = OsuSkinLoader.LoadManiaSkin(value, keys);
+        ActiveSkin = loaded;
+        if (value is not null && value.BuiltInStyle == BuiltInSkinStyle.None)
+            IsUpscroll = loaded.UpsideDown;
+
+        if (!_suppressPrefsChanged)
+            PreferencesChanged?.Invoke();
+    }
+
+    partial void OnCurrentTimeMsChanged(double value)
+    {
+        var sec = Math.Max(0, (int)Math.Floor(value / 1000.0));
+        if (sec != _lastFormattedSecond)
+        {
+            _lastFormattedSecond = sec;
+            OnPropertyChanged(nameof(CurrentTimeText));
+        }
+
+        if (!_updatingTimeFromTick)
+            _player.Seek(value);
+    }
+
+    partial void OnActiveSkinChanged(ManiaSkinConfig? value)
+    {
+        OnPropertyChanged(nameof(EffectiveApproachMs));
+        OnPropertyChanged(nameof(NoteSpeedLabel));
+    }
+
+    partial void OnDurationMsChanged(double value) => OnPropertyChanged(nameof(DurationText));
+    partial void OnIsPlayingChanged(bool value) => OnPropertyChanged(nameof(PlayButtonText));
+
+    partial void OnNoteSpeedChanged(int value)
+    {
+        var clamped = Math.Clamp(value, 1, 40);
+        if (clamped != value)
+        {
+            NoteSpeed = clamped;
+            return;
+        }
+        OnPropertyChanged(nameof(EffectiveApproachMs));
+        OnPropertyChanged(nameof(NoteSpeedLabel));
+        if (!_suppressPrefsChanged)
+            PreferencesChanged?.Invoke();
+    }
+
+    public void AdjustNoteSpeed(int delta) => NoteSpeed = Math.Clamp(NoteSpeed + delta, 1, 40);
+
+    partial void OnDimOpacityChanged(double value)
+    {
+        OnPropertyChanged(nameof(DimPercentLabel));
+        if (!_suppressPrefsChanged)
+            PreferencesChanged?.Invoke();
+    }
+
+    partial void OnVolumeChanged(double value)
+    {
+        _player.Volume = (float)Math.Clamp(value, 0.0, 1.0);
+        OnPropertyChanged(nameof(VolumePercentLabel));
+        if (!_suppressPrefsChanged)
+            PreferencesChanged?.Invoke();
+    }
+
+    partial void OnUseTransformedPreviewChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CompareButtonText));
+        if (_map is not null)
+        {
+            if (_isTabActive)
+                _ = RebuildAsync(resetPosition: false);
+            else
+                _needsRebuild = true;
+        }
+    }
+
+    public bool UsesExternalAnimationLoop { get; set; }
+
+    [RelayCommand]
+    public void TogglePlay()
+    {
+        if (Chart is null)
+            return;
+
+        if (IsPlaying)
+        {
+            Pause();
+        }
+        else
+        {
+            _player.Play();
+            IsPlaying = true;
+            if (!UsesExternalAnimationLoop)
+                _tickTimer.Start();
+        }
+    }
+
+    public void Pause()
+    {
+        if (!IsPlaying && !_tickTimer.IsEnabled)
+            return;
+
+        _player.Pause();
+        IsPlaying = false;
+        _tickTimer.Stop();
+        SetCurrentTimeFromTick(_player.PositionMs);
+    }
+
+    [RelayCommand]
+    public void Restart()
+    {
+        Seek(0.0);
+    }
+
+    [RelayCommand]
+    private void ToggleCompare()
+    {
+        UseTransformedPreview = !UseTransformedPreview;
+    }
+
+    public void Seek(double positionMs)
+    {
+        var clamped = Math.Clamp(positionMs, 0.0, Math.Max(1.0, DurationMs));
+        _player.Seek(clamped);
+        SetCurrentTimeFromTick(clamped);
+    }
+
+    private async Task RebuildAsync(bool resetPosition)
+    {
+        if (_disposed)
+            return;
+
+        var map = _map;
+        if (map is null || !File.Exists(map.Path))
+        {
+            ApplyEmptyState();
+            return;
+        }
+
+        _buildCts?.Cancel();
+        _buildCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _buildCts = cts;
+        var ct = cts.Token;
+
+        var effectiveRate = UseTransformedPreview ? _targetRate : 1.0;
+        var effectiveLnMode = UseTransformedPreview ? _lnMode : LnMode.Off;
+        var effectiveLnDensity = _lnDensity;
+        var effectiveLnGap = _lnGap;
+        var effectivePitch = _pitch;
+        var prevFraction = !resetPosition && DurationMs > 1.0
+            ? Math.Clamp(CurrentTimeMs / DurationMs, 0.0, 1.0)
+            : 0.0;
+
+        Pause();
+
+        ChartPreviewData built;
+        try
+        {
+            built = await Task.Run(
+                () => ChartPreviewBuilder.Build(map.Path, effectiveRate, effectiveLnMode, effectiveLnDensity, effectiveLnGap),
+                ct);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            AudioStatus = $"Chart parse failed: {ex.Message}";
+            return;
+        }
+
+        if (ct.IsCancellationRequested || _disposed)
+            return;
+
+        Chart = built;
+        ActiveSkin = OsuSkinLoader.LoadManiaSkin(SelectedSkin, built.Keys);
+        HeaderTitle = $"{map.Artist} — {map.Title}";
+        HeaderSubtitle = $"[{map.Version}] · mapped by {map.Creator}";
+
+        var rateLabel = RateBuilder.FormatRate(effectiveRate);
+        var lnTag = LnTransformer.ModeTag(effectiveLnMode, effectiveLnDensity, effectiveLnGap);
+        var transformTag = string.IsNullOrEmpty(lnTag) ? rateLabel : $"{rateLabel} · {lnTag}";
+        var bpmText = Math.Abs(built.MinBpm - built.MaxBpm) < 0.5
+            ? $"{Math.Round(built.MainBpm)} BPM"
+            : $"{Math.Round(built.MainBpm)} BPM ({Math.Round(built.MinBpm)}–{Math.Round(built.MaxBpm)})";
+
+        StatsText = string.Format(
+            CultureInfo.InvariantCulture,
+            "{0}  ·  {1}K  ·  {2}  ·  {3:N0} notes ({4:0.0}% LN)  ·  Avg {5:0.0} / Peak {6:0.0} NPS",
+            transformTag,
+            built.Keys,
+            bpmText,
+            built.TotalNotes,
+            built.LnPercent,
+            built.AvgNps,
+            built.PeakNps);
+
+        PeakNpsLabel = string.Format(CultureInfo.InvariantCulture, "Peak {0:0.0}", built.PeakNps);
+        AudioStatus = "Loading audio...";
+
+        await _player.LoadAsync(built.AudioPath, effectiveRate, effectivePitch, built.TotalDurationMs, ct);
+        if (ct.IsCancellationRequested || _disposed)
+            return;
+
+        DurationMs = Math.Max(1000.0, _player.DurationMs);
+        AudioStatus = _player.StatusMessage;
+
+        var targetPos = resetPosition ? 0.0 : prevFraction * DurationMs;
+        Seek(targetPos);
+    }
+
+    private void ApplyEmptyState()
+    {
+        Pause();
+        Chart = null;
+        DurationMs = 1000.0;
+        SetCurrentTimeFromTick(0.0);
+        HeaderTitle = "Select a beatmap";
+        HeaderSubtitle = "Pick a chart in the library to preview it";
+        StatsText = "";
+        PeakNpsLabel = "Peak 0.0";
+        AudioStatus = "No chart";
+    }
+
+    public void TickFrame()
+    {
+        if (!IsPlaying)
+        {
+            _tickTimer.Stop();
+            return;
+        }
+
+        if (_player.TickSilentPlaybackEnded())
+        {
+            OnAudioEnded();
+            return;
+        }
+
+        SetCurrentTimeFromTick(_player.PositionMs);
+    }
+
+    private void OnTick() => TickFrame();
+
+    private void OnAudioEnded()
+    {
+        IsPlaying = false;
+        _tickTimer.Stop();
+        SetCurrentTimeFromTick(DurationMs);
+    }
+
+    private void SetCurrentTimeFromTick(double value)
+    {
+        _updatingTimeFromTick = true;
+        try
+        {
+            CurrentTimeMs = Math.Clamp(value, 0.0, Math.Max(1.0, DurationMs));
+        }
+        finally
+        {
+            _updatingTimeFromTick = false;
+        }
+    }
+
+    private static string FormatTime(double ms)
+    {
+        var totalSec = Math.Max(0, (int)Math.Floor(ms / 1000.0));
+        var mins = totalSec / 60;
+        var secs = totalSec % 60;
+        return $"{mins}:{secs:D2}";
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+        _disposed = true;
+        _tickTimer.Stop();
+        _buildCts?.Cancel();
+        _buildCts?.Dispose();
+        _player.Dispose();
+    }
+}

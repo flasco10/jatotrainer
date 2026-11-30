@@ -1,0 +1,1069 @@
+using System.Collections.ObjectModel;
+using System.Globalization;
+using System.Text;
+using Avalonia.Media.Imaging;
+using Avalonia.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Jatotrainer.Core.Audio;
+using Jatotrainer.Core.Config;
+using Jatotrainer.Core.Models;
+using Jatotrainer.Core.Osu;
+using Jatotrainer.Core.Transform;
+
+namespace Jatotrainer.App.ViewModels;
+
+public enum AppTab
+{
+    Rates,
+    Pack,
+    Marathon,
+    StepMania
+}
+
+public sealed record BadgeItem(string Text, bool IsLnBadge = false);
+
+public sealed partial class RateChipItem : ObservableObject
+{
+    private readonly Action<double> _toggle;
+
+    public RateChipItem(double rateValue, Action<double> toggle)
+    {
+        RateValue = rateValue;
+        RateText = RateBuilder.FormatRate(rateValue) + "x";
+        _toggle = toggle;
+    }
+
+    public double RateValue { get; }
+    public string RateText { get; }
+
+    [ObservableProperty]
+    private bool _isSelected;
+
+    [RelayCommand]
+    private void Toggle() => _toggle(RateValue);
+}
+
+public sealed partial class MainViewModel : ObservableObject, IDisposable
+{
+    private const int ListLimit = 3000;
+    public const string AppVersion = "2.0.0";
+
+    private readonly AppConfig _config;
+    private readonly OsuMemoryService _memoryService = new();
+    private readonly RateGenerator _generator = new();
+    private readonly Dictionary<string, Bitmap?> _bgCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<string> _bgCacheOrder = [];
+    private List<BeatmapInfo> _allMaps = [];
+    private CancellationTokenSource? _searchDebounceCts;
+    private CancellationTokenSource? _followCts;
+    private string? _lastOutputFolder;
+    private string? _pendingScanSelectionKey;
+    private bool _suppressOptions;
+    private bool _syncingOd;
+
+    public PreviewViewModel Preview { get; } = new();
+    public PackViewModel Pack { get; } = new();
+    public MarathonViewModel Marathon { get; } = new();
+    public StepManiaViewModel StepMania { get; } = new();
+
+    public MainViewModel()
+    {
+        _config = ConfigStore.Load();
+        SongsDir = SongsScanner.NormalizeSongsDir(_config.SongsDir) ?? SongsScanner.FindSongsFolder();
+        Preview.RefreshSkins(SongsDir);
+        Preview.LoadPreferences(_config.PreviewNoteSpeed, _config.PreviewDimOpacity, _config.PreviewVolume, _config.PreviewSkinName);
+        Preview.PreferencesChanged += SavePreviewPreferences;
+        FfmpegPath = FfmpegService.FindFfmpeg();
+        Pack.OnBuildCompleted = () => _ = ScanSongsAsync();
+        Marathon.OnBuildCompleted = () => _ = ScanSongsAsync();
+        StepMania.OnSongsExportCompleted = () => _ = ScanSongsAsync();
+        SyncBuildersContext();
+
+        QuickChips = RateBuilder.QuickRates
+            .Select(r => new RateChipItem(double.Parse(r, CultureInfo.InvariantCulture), ToggleRate))
+            .ToList();
+
+        CompactChips = Enumerable.Range(0, 13)
+            .Select(i => (80 + i * 5) / 100.0)
+            .Select(v => new RateChipItem(v, ToggleRate))
+            .ToList();
+
+        KeyFilters = ["All keys", .. Enumerable.Range(1, 10).Select(k => $"{k}K")];
+        FormatOptions = RateBuilder.FormatPresets;
+        BitrateOptions = RateBuilder.Bitrates.Select(b => $"{b} kbps").ToList();
+        LnModeOptions = Enum.GetValues<LnMode>().Select(LnTransformer.ModeLabel).ToList();
+        LnDensityOptions = Enum.GetValues<LnDensity>().Select(LnTransformer.DensityLabel).ToList();
+        LnGapOptions = Enum.GetValues<LnGap>().Select(LnTransformer.GapLabel).ToList();
+
+        _suppressOptions = true;
+        _sidebarExpanded = _config.SidebarExpanded;
+        _logsExpanded = _config.LogsExpanded;
+        _followOsu = _config.FollowOsu;
+        _ratesText = _config.Rates;
+        _formatText = _config.Format;
+        _pitchEnabled = _config.Pitch;
+        _scaleOdEnabled = _config.ScaleOd;
+        _fixedOdEnabled = _config.OdOverrideEnabled;
+        _fixedOdText = _config.OdOverride;
+        _fixedHpEnabled = _config.HpOverrideEnabled;
+        _fixedHpText = _config.HpOverride;
+        _selectedBitrateOption = $"{(RateBuilder.Bitrates.Contains(_config.Bitrate) ? _config.Bitrate : RateBuilder.DefaultBitrate)} kbps";
+        _selectedLnModeOption = LnTransformer.ModeLabel(_config.LnMode);
+        _selectedLnDensityOption = LnTransformer.DensityLabel(_config.LnDensity);
+        _selectedLnGapOption = LnTransformer.GapLabel(_config.LnGap);
+        _suppressOptions = false;
+
+        RefreshDerivedOptions();
+    }
+
+    public string VersionBadge => $"v{AppVersion}";
+    public IReadOnlyList<RateChipItem> QuickChips { get; }
+    public IReadOnlyList<RateChipItem> CompactChips { get; }
+    public IReadOnlyList<string> KeyFilters { get; }
+    public IReadOnlyList<string> FormatOptions { get; }
+    public IReadOnlyList<string> BitrateOptions { get; }
+    public IReadOnlyList<string> LnModeOptions { get; }
+    public IReadOnlyList<string> LnDensityOptions { get; }
+    public IReadOnlyList<string> LnGapOptions { get; }
+
+    public Func<Task<string?>>? BrowseFolderHandler { get; set; }
+    public Action? EnterCompactRequested { get; set; }
+    public Action? ExitCompactRequested { get; set; }
+
+    [ObservableProperty] private AppTab _activeTab = AppTab.Rates;
+    [ObservableProperty] private string? _songsDir;
+    [ObservableProperty] private string? _ffmpegPath;
+    [ObservableProperty] private string _searchText = "";
+    [ObservableProperty] private string _selectedKeyFilter = "All keys";
+    [ObservableProperty] private string _selectedSortOption = ChartLibrarySorter.Options[0];
+    [ObservableProperty] private IReadOnlyList<BeatmapInfo> _visibleMaps = [];
+    [ObservableProperty] private BeatmapInfo? _selectedMap;
+    [ObservableProperty] private string _mapCountText = "0 difficulties";
+    [ObservableProperty] private bool _sidebarExpanded = true;
+    [ObservableProperty] private bool _logsExpanded;
+    [ObservableProperty] private bool _followOsu = true;
+    [ObservableProperty] private bool _isBusy;
+    [ObservableProperty] private bool _isDetecting;
+    [ObservableProperty] private bool _isCompactActive;
+
+    [ObservableProperty] private string _cardTitle = "Choose a chart to begin";
+    [ObservableProperty] private string _cardDifficulty = "Your chart. Your pace.";
+    [ObservableProperty] private string _cardMapper = "";
+    [ObservableProperty] private string _cardSubtitle = "Select a chart in the sidebar, or detect your current osu! selection.";
+    [ObservableProperty] private Bitmap? _cardBackground;
+    [ObservableProperty] private IReadOnlyList<BadgeItem> _cardBadges = [];
+    [ObservableProperty] private IReadOnlyList<string> _cardRateBadges = [];
+    [ObservableProperty] private string _cardRatesHeading = "Choose or enter rates below";
+
+    [ObservableProperty] private string _ratesText = "1.1, 1.2, 1.3";
+    [ObservableProperty] private string _ratesWarning = "";
+    [ObservableProperty] private double _rateSliderValue = 1.25;
+    [ObservableProperty] private string _rateSliderLabel = "1.25×";
+
+    [ObservableProperty] private string _formatText = RateBuilder.DefaultFormat;
+    [ObservableProperty] private string _previewText = "";
+    [ObservableProperty] private bool _pitchEnabled = true;
+    [ObservableProperty] private bool _scaleOdEnabled;
+    [ObservableProperty] private bool _fixedOdEnabled = true;
+    [ObservableProperty] private string _fixedOdText = "8";
+    [ObservableProperty] private bool _fixedHpEnabled;
+    [ObservableProperty] private string _fixedHpText = "5";
+    [ObservableProperty] private string _selectedBitrateOption = "192 kbps";
+    [ObservableProperty] private string _bitrateWarning = "";
+
+    [ObservableProperty] private string _selectedLnModeOption = "Off";
+    [ObservableProperty] private string _selectedLnDensityOption = "Head only";
+    [ObservableProperty] private string _selectedLnGapOption = "1/4 beat";
+    [ObservableProperty] private string _lnHintText = "";
+    [ObservableProperty] private bool _is1xSelected;
+
+    [ObservableProperty] private double _compactOd = 8.0;
+    [ObservableProperty] private double _compactHp = 5.0;
+    [ObservableProperty] private string _compactBpmSummary = "Base — BPM  →  New — BPM";
+
+    [ObservableProperty] private double _progressValue;
+    [ObservableProperty] private string _progressLabel = "Ready to convert";
+    [ObservableProperty] private string _statusText = "";
+    [ObservableProperty] private string _logText = "";
+    [ObservableProperty] private bool _showResultCard;
+    [ObservableProperty] private string _resultTitle = "";
+    [ObservableProperty] private string _resultSubtitle = "";
+
+    public bool IsRatesTab => ActiveTab == AppTab.Rates;
+    public bool IsPackTab => ActiveTab == AppTab.Pack;
+    public bool IsMarathonTab => ActiveTab == AppTab.Marathon;
+    public bool IsStepManiaTab => ActiveTab == AppTab.StepMania;
+
+    // Preview on the Rates tab (replaces the old Preview tab): a full-height column on the right, toggled from the
+    // chart card, so it stays in view while the settings scroll.
+    [ObservableProperty] private bool _isInlinePreviewOpen;
+    [ObservableProperty] private IReadOnlyList<string> _previewRateOptions = [];
+    [ObservableProperty] private string? _selectedPreviewRate;
+    public double LibraryWidth => IsInlinePreviewOpen ? 340 : 470;  // the library narrows to make room for the preview
+    public string PreviewToggleLabel => IsInlinePreviewOpen ? "Hide preview" : "Preview notes";
+
+    partial void OnIsInlinePreviewOpenChanged(bool value)
+    {
+        OnPropertyChanged(nameof(LibraryWidth));
+        OnPropertyChanged(nameof(PreviewToggleLabel));
+        SyncPreviewContext();
+    }
+    partial void OnSelectedPreviewRateChanged(string? value) => SyncPreviewContext();
+
+    [RelayCommand]
+    private void ToggleInlinePreview() => IsInlinePreviewOpen = !IsInlinePreviewOpen;
+
+    // The chips already show the chosen rates; the text box is only for typing odd rates, so it's hidden until asked for.
+    [ObservableProperty] private bool _showRatesText;
+    public string RatesTextToggleLabel => ShowRatesText ? "Hide text" : "Edit as text";
+    partial void OnShowRatesTextChanged(bool value) => OnPropertyChanged(nameof(RatesTextToggleLabel));
+
+    [RelayCommand]
+    private void ToggleRatesText() => ShowRatesText = !ShowRatesText;
+    public bool IsFfmpegMissing => string.IsNullOrEmpty(FfmpegPath);
+    public string SidebarToggleLabel => SidebarExpanded ? "Collapse sidebar" : "Expand sidebar";
+    public string LogsToggleLabel => LogsExpanded ? "Collapse conversion logs  ▴" : "Expand conversion logs  ▾";
+    private bool _scanning;  // a library scan also sets IsBusy; the button must not claim it's creating rates
+    public string CreateButtonLabel => !IsBusy ? "Create rates" : _scanning ? "Scanning library…" : "Creating rates…";
+    public string CompactPitchLabel => PitchEnabled ? "Pitch on" : "Pitch off";
+
+    public LnMode CurrentLnMode => Enum.GetValues<LnMode>().FirstOrDefault(m => LnTransformer.ModeLabel(m) == SelectedLnModeOption);
+    public LnDensity CurrentLnDensity => Enum.GetValues<LnDensity>().FirstOrDefault(d => LnTransformer.DensityLabel(d) == SelectedLnDensityOption);
+    public LnGap CurrentLnGap => Enum.GetValues<LnGap>().FirstOrDefault(g => LnTransformer.GapLabel(g) == SelectedLnGapOption);
+    public bool IsLnActive => CurrentLnMode != LnMode.Off;
+    public bool IsLnToNotes => CurrentLnMode == LnMode.LnToNotes;
+    public bool IsNotesToLn => CurrentLnMode == LnMode.NotesToLn;
+
+    public int CurrentBitrate => int.TryParse(SelectedBitrateOption.Split(' ')[0], out var b) ? b : RateBuilder.DefaultBitrate;
+
+    public void Initialize()
+    {
+        if (!string.IsNullOrEmpty(SongsDir) && Directory.Exists(SongsDir))
+        {
+            _ = ScanSongsAsync();
+        }
+        else
+        {
+            var msg = "Couldn't find your osu! Songs folder — click Browse… and pick it.";
+            if (SongsScanner.LazerDetected())
+                msg += "\nNote: osu!lazer stores maps differently and isn't supported; this tool needs osu!stable.";
+            StatusText = msg;
+        }
+
+        if (FollowOsu)
+            StartFollowLoop();
+    }
+
+    partial void OnSongsDirChanged(string? value)
+    {
+        Preview.RefreshSkins(value);
+        SyncBuildersContext();
+    }
+
+    partial void OnActiveTabChanged(AppTab value)
+    {
+        OnPropertyChanged(nameof(IsRatesTab));
+        OnPropertyChanged(nameof(IsPackTab));
+        OnPropertyChanged(nameof(IsMarathonTab));
+        OnPropertyChanged(nameof(IsStepManiaTab));
+        SyncPreviewContext();
+    }
+
+    partial void OnSearchTextChanged(string value)
+    {
+        _searchDebounceCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        _searchDebounceCts = cts;
+        _ = Task.Delay(90, cts.Token).ContinueWith(t =>
+        {
+            if (!t.IsCanceled)
+                Dispatcher.UIThread.Post(RefreshList);
+        }, TaskScheduler.Default);
+    }
+
+    partial void OnSelectedKeyFilterChanged(string value) => RefreshList();
+
+    partial void OnSelectedMapChanged(BeatmapInfo? value)
+    {
+        if (value is null)
+        {
+            CardTitle = "Choose a chart to begin";
+            CardDifficulty = "Your chart. Your pace.";
+            CardMapper = "";
+            CardSubtitle = "Select a chart in the sidebar, or detect your current osu! selection.";
+            CardBackground = null;
+        }
+        else
+        {
+            CardTitle = value.Title;
+            CardDifficulty = value.Version.Trim(' ', '<', '>', '‹', '›');
+            CardMapper = $" · by {value.Creator}";
+            CardSubtitle = $"{value.Artist} · {value.Title} · mapped by {value.Creator}";
+            LoadBackgroundAsync(value.Path);
+            LoadChartHpAsync(value.Path);
+        }
+        RefreshDerivedOptions();
+        SyncBuildersContext();
+    }
+
+    private void SyncBuildersContext()
+    {
+        Pack.UpdateContext(SongsDir, FfmpegPath, _allMaps, SelectedMap);
+        Marathon.UpdateContext(SongsDir, FfmpegPath, _allMaps, SelectedMap);
+        StepMania.UpdateContext(SongsDir, FfmpegPath);
+    }
+
+    partial void OnSelectedSortOptionChanged(string value) => RefreshList();
+
+    [RelayCommand]
+    private void SortBy(string column) => SelectedSortOption = ChartLibrarySorter.Toggle(SelectedSortOption, column);
+
+    partial void OnRatesTextChanged(string value) => RefreshDerivedOptions();
+    partial void OnFormatTextChanged(string value) => RefreshDerivedOptions();
+    partial void OnScaleOdEnabledChanged(bool value) => RefreshDerivedOptions();
+    partial void OnFixedOdEnabledChanged(bool value) => RefreshDerivedOptions();
+    partial void OnFixedOdTextChanged(string value) => RefreshDerivedOptions();
+    partial void OnPitchEnabledChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CompactPitchLabel));
+        SyncPreviewContext();
+    }
+    partial void OnRateSliderValueChanged(double value)
+    {
+        var rounded = Math.Round(value, 2);
+        if (Math.Abs(rounded - value) > 1e-6)
+            RateSliderValue = rounded;
+        UpdateSliderLabel();
+    }
+
+    partial void OnSelectedBitrateOptionChanged(string value)
+    {
+        BitrateWarning = CurrentBitrate > RateBuilder.DefaultBitrate
+            ? "Above 192 kbps breaks osu! ranking criteria and may make the map too large to upload to Bancho."
+            : "";
+    }
+
+    partial void OnSelectedLnModeOptionChanged(string value)
+    {
+        OnPropertyChanged(nameof(CurrentLnMode));
+        OnPropertyChanged(nameof(IsLnActive));
+        OnPropertyChanged(nameof(IsLnToNotes));
+        OnPropertyChanged(nameof(IsNotesToLn));
+        LnHintText = CurrentLnMode switch
+        {
+            LnMode.LnToNotes => "Head only strips holds to single taps; beat snaps fill holds with tap notes. 1× speed is allowed.",
+            LnMode.NotesToLn => "Extends tap notes into holds, leaving the chosen beat gap before the next note in the same column. 1× speed is allowed.",
+            _ => ""
+        };
+        RefreshDerivedOptions();
+    }
+
+    partial void OnSelectedLnDensityOptionChanged(string value) => RefreshDerivedOptions();
+    partial void OnSelectedLnGapOptionChanged(string value) => RefreshDerivedOptions();
+    partial void OnSidebarExpandedChanged(bool value) => OnPropertyChanged(nameof(SidebarToggleLabel));
+    partial void OnLogsExpandedChanged(bool value) => OnPropertyChanged(nameof(LogsToggleLabel));
+    partial void OnIsBusyChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CreateButtonLabel));
+        CreateRatesCommand.NotifyCanExecuteChanged();
+    }
+
+    partial void OnCompactOdChanged(double value)
+    {
+        if (_syncingOd)
+            return;
+        var rounded = Math.Round(value, 1);
+        _syncingOd = true;
+        try
+        {
+            if (Math.Abs(rounded - value) > 1e-6)
+                CompactOd = rounded;
+            FixedOdEnabled = true;
+            FixedOdText = rounded.ToString("G", CultureInfo.InvariantCulture);
+        }
+        finally
+        {
+            _syncingOd = false;
+        }
+    }
+
+    partial void OnCompactHpChanged(double value)
+    {
+        var rounded = Math.Round(value, 1);
+        if (Math.Abs(rounded - value) > 1e-6)
+            CompactHp = rounded;
+    }
+
+    partial void OnFollowOsuChanged(bool value)
+    {
+        if (!IsCompactActive)
+        {
+            _config.FollowOsu = value;
+            ConfigStore.Save(_config);
+        }
+        if (value)
+            StartFollowLoop();
+        else
+            StopFollowLoop();
+    }
+
+    private void LoadBackgroundAsync(string osuPath)
+    {
+        if (_bgCache.TryGetValue(osuPath, out var cached))
+        {
+            CardBackground = cached;
+            return;
+        }
+
+        _ = Task.Run(() =>
+        {
+            Bitmap? bmp = null;
+            try
+            {
+                var bgPath = OsuFile.FindBackgroundPath(osuPath);
+                if (bgPath is not null)
+                {
+                    using var stream = File.OpenRead(bgPath);
+                    bmp = Bitmap.DecodeToWidth(stream, 960);
+                }
+            }
+            catch
+            {
+                bmp = null;
+            }
+
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_bgCache.Count >= 16)
+                {
+                    var oldest = _bgCacheOrder[0];
+                    _bgCacheOrder.RemoveAt(0);
+                    if (_bgCache.Remove(oldest, out var oldBmp) && oldBmp != CardBackground)
+                        oldBmp?.Dispose();
+                }
+                _bgCache[osuPath] = bmp;
+                _bgCacheOrder.Add(osuPath);
+                if (SelectedMap?.Path == osuPath)
+                    CardBackground = bmp;
+            });
+        });
+    }
+
+    private void LoadChartHpAsync(string osuPath)
+    {
+        _ = Task.Run(() =>
+        {
+            var hp = 5.0;
+            try
+            {
+                var doc = OsuFile.Parse(osuPath);
+                var raw = OsuFile.GetKv(doc.GetSection("Difficulty"), "HPDrainRate");
+                if (double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed))
+                    hp = Math.Clamp(parsed, 0, 10);
+            }
+            catch
+            {
+                // Keep default 5.
+            }
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (SelectedMap?.Path == osuPath)
+                    CompactHp = Math.Round(hp, 1);
+            });
+        });
+    }
+
+    private double? ParseOdOverride()
+    {
+        if (!FixedOdEnabled)
+            return null;
+        if (!double.TryParse(FixedOdText, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ||
+            !double.IsFinite(v) || v < 0 || v > 10)
+        {
+            throw new ArgumentException("OD must be a number between 0 and 10.");
+        }
+        return v;
+    }
+
+    private double? ParseHpOverride()
+    {
+        if (!FixedHpEnabled)
+            return null;
+        if (!double.TryParse(FixedHpText, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ||
+            !double.IsFinite(v) || v < 0 || v > 10)
+        {
+            throw new ArgumentException("HP must be a number between 0 and 10.");
+        }
+        return v;
+    }
+
+    private void UpdateSliderLabel()
+    {
+        var r = Math.Round(RateSliderValue, 2);
+        var bpm = SelectedMap is not null ? $" · {Math.Round(SelectedMap.Bpm * r)} BPM" : "";
+        RateSliderLabel = $"{RateBuilder.FormatRate(r)}×{bpm}";
+    }
+
+    private void RefreshDerivedOptions()
+    {
+        if (_suppressOptions)
+            return;
+
+        var (rates, ignored) = RateBuilder.SplitRates(RatesText, allowOriginal: IsLnActive);
+        var rule = IsLnActive ? "rates must be 0.1–5" : "rates must be 0.1–5 and not 1";
+        RatesWarning = ignored.Count > 0
+            ? $"Ignored: {string.Join(", ", ignored)} ({rule}, use a dot for decimals)"
+            : "";
+
+        Is1xSelected = rates.Any(r => Math.Abs(r - 1.0) < 1e-9);
+        foreach (var chip in QuickChips)
+            chip.IsSelected = rates.Any(r => Math.Abs(r - chip.RateValue) < 1e-9);
+        foreach (var chip in CompactChips)
+            chip.IsSelected = rates.Any(r => Math.Abs(r - chip.RateValue) < 1e-9);
+
+        UpdateSliderLabel();
+        CardRateBadges = rates.Select(RateBuilder.FormatRate).ToList();
+        CardRatesHeading = rates.Count > 0 ? "Rates being created:" : "Choose or enter rates below";
+
+        var bpmStr = SelectedMap is not null && rates.Count > 0
+            ? string.Join(", ", rates.Select(r => Math.Round(SelectedMap.Bpm * r).ToString(CultureInfo.InvariantCulture)))
+            : "—";
+        CompactBpmSummary = $"Base {(SelectedMap is not null ? SelectedMap.Bpm.ToString(CultureInfo.InvariantCulture) : "—")} BPM  →  New {bpmStr} BPM";
+
+        var badges = new List<BadgeItem>();
+        var lnTag = LnTransformer.ModeTag(CurrentLnMode, CurrentLnDensity, CurrentLnGap);
+        if (SelectedMap is not null)
+        {
+            string cardOd;
+            try
+            {
+                cardOd = ParseOdOverride() is { } ov ? ov.ToString("G", CultureInfo.InvariantCulture) : SelectedMap.Od;
+            }
+            catch
+            {
+                cardOd = "?";
+            }
+            badges.Add(new BadgeItem($"{SelectedMap.Keys}K"));
+            badges.Add(new BadgeItem($"{SelectedMap.Bpm} BPM"));
+            badges.Add(new BadgeItem($"OD {cardOd}"));
+            if (!string.IsNullOrEmpty(lnTag))
+                badges.Add(new BadgeItem(lnTag, IsLnBadge: true));
+        }
+        CardBadges = badges;
+
+        try
+        {
+            var sample = rates.Count > 0 ? rates[0] : 1.25;
+            var map = SelectedMap;
+            var ver = map?.Version ?? "Insane";
+            var bpm = map?.Bpm ?? 180.0;
+            var od = map?.Od ?? "8";
+            var ov = ParseOdOverride();
+            if (!_syncingOd && ov is { } validOv && Math.Abs(CompactOd - validOv) > 1e-6)
+            {
+                _syncingOd = true;
+                try { CompactOd = Math.Round(validOv, 1); }
+                finally { _syncingOd = false; }
+            }
+            var previewRates = rates.Count > 0 ? rates.Take(3) : [sample];
+            var names = previewRates.Select(r =>
+            {
+                var effOd = ov is { } ovVal
+                    ? ovVal.ToString("G", CultureInfo.InvariantCulture)
+                    : ScaleOdEnabled && double.TryParse(od, NumberStyles.Float, CultureInfo.InvariantCulture, out var odNum)
+                        ? RateBuilder.ScaleOd(odNum, r).ToString("G", CultureInfo.InvariantCulture)
+                        : od;
+                return RateBuilder.FormatVersion(FormatText, ver, r, bpm, effOd, lnTag);
+            });
+            PreviewText = "Preview:  " + string.Join("   |   ", names);
+            _formatValid = true;
+        }
+        catch (Exception ex)
+        {
+            PreviewText = $"Invalid format ({ex.Message})";
+            _formatValid = false;
+        }
+
+        CreateRatesCommand.NotifyCanExecuteChanged();
+        SyncPreviewContext();
+    }
+
+    private void SyncPreviewContext()
+    {
+        var (rates, _) = RateBuilder.SplitRates(RatesText, allowOriginal: IsLnActive);
+        // One chip per chosen rate, so any of them can be previewed (it used to always be the first).
+        var labels = rates.Select(r => r.ToString("0.###", CultureInfo.InvariantCulture) + "x").ToList();
+        if (!labels.SequenceEqual(PreviewRateOptions))
+            PreviewRateOptions = labels;
+        var index = SelectedPreviewRate is null ? -1 : labels.IndexOf(SelectedPreviewRate);
+        if (index < 0 && labels.Count > 0)
+        {
+            SelectedPreviewRate = labels[0];  // re-enters this method once with a valid choice
+            return;
+        }
+        var previewRate = index >= 0 ? rates[index] : 1.0;
+        Preview.SyncContext(
+            SelectedMap,
+            previewRate,
+            PitchEnabled,
+            CurrentLnMode,
+            CurrentLnDensity,
+            CurrentLnGap,
+            IsRatesTab && IsInlinePreviewOpen);
+    }
+
+    private bool _formatValid = true;
+    private bool CanGenerate() => !IsBusy && _formatValid && SelectedMap is not null &&
+                                  RateBuilder.SplitRates(RatesText, IsLnActive).Rates.Count > 0;
+
+    [RelayCommand]
+    private void SelectTab(AppTab tab) => ActiveTab = tab;
+
+    [RelayCommand]
+    private void ToggleSidebar()
+    {
+        SidebarExpanded = !SidebarExpanded;
+        _config.SidebarExpanded = SidebarExpanded;
+        ConfigStore.Save(_config);
+    }
+
+    [RelayCommand]
+    private void ToggleLogs()
+    {
+        LogsExpanded = !LogsExpanded;
+        _config.LogsExpanded = LogsExpanded;
+        ConfigStore.Save(_config);
+    }
+
+    [RelayCommand]
+    private async Task BrowseSongsAsync()
+    {
+        if (IsBusy || BrowseFolderHandler is null)
+            return;
+        var chosen = await BrowseFolderHandler();
+        if (string.IsNullOrWhiteSpace(chosen))
+            return;
+        SongsDir = SongsScanner.NormalizeSongsDir(chosen) ?? chosen;
+        _config.SongsDir = SongsDir;
+        ConfigStore.Save(_config);
+        await ScanSongsAsync();
+    }
+
+    [RelayCommand]
+    public async Task ScanSongsAsync()
+    {
+        if (IsBusy)
+            return;
+        if (string.IsNullOrWhiteSpace(SongsDir) || !Directory.Exists(SongsDir))
+        {
+            StatusText = "Choose a valid osu! Songs folder first.";
+            return;
+        }
+
+        _scanning = true;
+        IsBusy = true;
+        var selectedPath = SelectedMap?.Path;
+        var progress = new Progress<(int Done, int Total)>(p =>
+            MapCountText = $"Scanning… {p.Done}/{p.Total} folders");
+
+        try
+        {
+            var dir = SongsDir;
+            var (maps, stats) = await Task.Run(() => SongsScanner.ScanSongs(dir, progress));
+            _allMaps = maps;
+            RefreshList();
+            SyncBuildersContext();
+
+            if (selectedPath is not null)
+            {
+                var found = _allMaps.FirstOrDefault(m => string.Equals(m.Path, selectedPath, StringComparison.OrdinalIgnoreCase));
+                if (found is not null)
+                    SelectMap(found);
+            }
+
+            StatusText = $"Songs: {SongsDir}\n{stats.Folders} folders, {stats.Files} .osu files, {stats.Mania} mania difficulties"
+                + (stats.FromOsuDb > 0 ? $" ({stats.FromOsuDb} from osu!.db)" : "")
+                + (IsFfmpegMissing ? "\n(ffmpeg missing - audio can't be made)" : "");
+        }
+        catch (Exception ex)
+        {
+            StatusText = $"Scan failed: {ex.Message}";
+        }
+        finally
+        {
+            _scanning = false;
+            IsBusy = false;
+        }
+    }
+
+    public void RefreshList()
+    {
+        var words = SearchText.Trim().ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var keyTarget = SelectedKeyFilter != "All keys" && int.TryParse(SelectedKeyFilter.TrimEnd('K'), out var k)
+            ? k
+            : (int?)null;
+
+        var matched = new List<BeatmapInfo>(Math.Min(_allMaps.Count, 4096));
+        foreach (var m in _allMaps)
+        {
+            if (m.Generated)
+                continue;
+            if (keyTarget is { } kt && m.Keys != kt)
+                continue;
+            if (words.Length > 0)
+            {
+                var hay = m.SearchHaystack;
+                var ok = true;
+                for (var i = 0; i < words.Length; i++)
+                {
+                    if (!hay.Contains(words[i], StringComparison.Ordinal))
+                    {
+                        ok = false;
+                        break;
+                    }
+                }
+                if (!ok)
+                    continue;
+            }
+            matched.Add(m);
+        }
+
+        var totalMatches = matched.Count;
+        var ordered = SelectedSortOption == ChartLibrarySorter.Options[0]
+            ? (IEnumerable<BeatmapInfo>)matched
+            : ChartLibrarySorter.Apply(matched, SelectedSortOption);
+
+        VisibleMaps = ordered.Take(ListLimit).ToList();
+        MapCountText = totalMatches <= ListLimit
+            ? $"{totalMatches} difficulties"
+            : $"{totalMatches} difficulties (showing first {ListLimit}, refine search)";
+    }
+
+    public bool SelectMap(BeatmapInfo map)
+    {
+        var idx = -1;
+        for (var i = 0; i < VisibleMaps.Count; i++)
+        {
+            if (VisibleMaps[i].Path == map.Path)
+            {
+                idx = i;
+                break;
+            }
+        }
+        if (idx < 0)
+        {
+            SelectedKeyFilter = "All keys";
+            SearchText = $"{map.Title} {map.Version}";
+            RefreshList();
+        }
+        SelectedMap = map;
+        return VisibleMaps.Any(m => m.Path == map.Path);
+    }
+
+    private string ApplySelection(OsuSelection? sel, string verb)
+    {
+        if (sel is null)
+            return "No selected chart detected. Start osu!stable and select a chart. tosu also works as a fallback.";
+
+        var (match, count) = OsuMemoryService.MatchSelection(_allMaps, sel, SongsDir);
+        var name = $"{sel.Artist ?? "?"} - {sel.Title ?? "?"} [{sel.Version ?? "?"}]";
+        if (match is not null && match.Generated)
+            return $"osu! has a rate you generated selected ({name}). Select the original difficulty to make more rates.";
+        if (match is not null && SelectMap(match))
+        {
+            var extra = count > 1
+                ? $"\n{count} identical-looking copies exist; picked '{Path.GetFileName(Path.GetDirectoryName(match.Path))}'."
+                : "";
+            return $"{verb}: {match.Artist} - {match.Title} [{match.Version}]{extra}";
+        }
+        return $"osu! has {name} selected, but it wasn't found in this Songs folder (try Rescan).";
+    }
+
+    [RelayCommand]
+    private async Task DetectFromOsuAsync()
+    {
+        if (IsDetecting)
+            return;
+        IsDetecting = true;
+        StatusText = "Reading your selected osu! chart…";
+        try
+        {
+            var sel = await Task.Run(() => _memoryService.PollCurrentSelection());
+            StatusText = ApplySelection(sel, "Selected");
+        }
+        catch (Exception ex)
+        {
+            StatusText = $"Detection failed: {ex.Message}";
+        }
+        finally
+        {
+            IsDetecting = false;
+        }
+    }
+
+    private void StartFollowLoop()
+    {
+        StopFollowLoop();
+        var cts = new CancellationTokenSource();
+        _followCts = cts;
+        _ = Task.Run(async () =>
+        {
+            string? lastKey = null;
+            var warned = false;
+            while (!cts.Token.IsCancellationRequested)
+            {
+                OsuSelection? sel = null;
+                try { sel = _memoryService.PollCurrentSelection(); } catch { }
+                if (cts.Token.IsCancellationRequested)
+                    return;
+
+                if (sel is null)
+                {
+                    if (!warned)
+                    {
+                        warned = true;
+                        lastKey = null;
+                        Dispatcher.UIThread.Post(() =>
+                        {
+                            if (FollowOsu && !IsBusy)
+                                StatusText = "No selected chart detected. Start osu!stable and select a chart.";
+                        });
+                    }
+                }
+                else
+                {
+                    warned = false;
+                    var key = $"{sel.Path}|{sel.Folder}|{sel.File}|{sel.BeatmapId}|{sel.Title}|{sel.Version}|{sel.Md5}";
+                    if (key != lastKey)
+                    {
+                        lastKey = key;
+                        Dispatcher.UIThread.Post(() => HandleFollowSelection(sel, key));
+                    }
+                }
+
+                try { await Task.Delay(1000, cts.Token); } catch (OperationCanceledException) { return; }
+            }
+        }, cts.Token);
+    }
+
+    private void HandleFollowSelection(OsuSelection sel, string key)
+    {
+        if (!FollowOsu)
+            return;
+        var (match, _) = OsuMemoryService.MatchSelection(_allMaps, sel, SongsDir);
+        if (match is null && !string.IsNullOrEmpty(SongsDir) && _pendingScanSelectionKey != key && !IsBusy)
+        {
+            _pendingScanSelectionKey = key;
+            _ = ScanSongsAsync().ContinueWith(_ =>
+                Dispatcher.UIThread.Post(() => StatusText = ApplySelection(sel, "Following osu!")),
+                TaskScheduler.Default);
+        }
+        else
+        {
+            StatusText = ApplySelection(sel, "Following osu!");
+        }
+    }
+
+    private void StopFollowLoop()
+    {
+        _followCts?.Cancel();
+        _followCts?.Dispose();
+        _followCts = null;
+    }
+
+    public void ToggleRate(double rate)
+    {
+        var (cur, _) = RateBuilder.SplitRates(RatesText, IsLnActive);
+        var updated = cur.Any(x => Math.Abs(x - rate) < 1e-9)
+            ? cur.Where(x => Math.Abs(x - rate) >= 1e-9).ToList()
+            : cur.Append(rate).OrderBy(x => x).ToList();
+        RatesText = string.Join(", ", updated.Select(RateBuilder.FormatRate));
+    }
+
+    [RelayCommand]
+    private void Toggle1xSpeed() => ToggleRate(1.0);
+
+    [RelayCommand]
+    private void AddSliderRate()
+    {
+        var r = Math.Round(RateSliderValue, 2);
+        if (!IsLnActive && Math.Abs(r - 1.0) <= 1e-9)
+            return;
+        var (cur, _) = RateBuilder.SplitRates(RatesText, IsLnActive);
+        if (!cur.Any(x => Math.Abs(x - r) < 1e-9))
+            RatesText = string.Join(", ", cur.Append(r).OrderBy(x => x).Select(RateBuilder.FormatRate));
+    }
+
+    [RelayCommand]
+    private void SelectAllRates() => RatesText = string.Join(", ", RateBuilder.QuickRates);
+
+    [RelayCommand]
+    private void ClearRates() => RatesText = "";
+
+    [RelayCommand]
+    private void ApplyPreset(string? preset)
+    {
+        if (!string.IsNullOrEmpty(preset))
+            FormatText = preset;
+    }
+
+    [RelayCommand]
+    private void ToggleCompactPitch() => PitchEnabled = !PitchEnabled;
+
+    [RelayCommand]
+    private void EnterCompact()
+    {
+        IsCompactActive = true;
+        EnterCompactRequested?.Invoke();
+    }
+
+    [RelayCommand]
+    private void ExitCompact()
+    {
+        IsCompactActive = false;
+        ExitCompactRequested?.Invoke();
+    }
+
+    [RelayCommand]
+    private void OpenOutputFolder()
+    {
+        if (!ShellHelper.OpenFolder(_lastOutputFolder))
+            StatusText = $"Could not open folder: {_lastOutputFolder}";
+    }
+
+    [RelayCommand]
+    private void DismissResultCard() => ShowResultCard = false;
+
+    [RelayCommand(CanExecute = nameof(CanGenerate))]
+    private async Task CreateRatesAsync()
+    {
+        if (IsBusy || SelectedMap is null)
+            return;
+
+        var (rates, _) = RateBuilder.SplitRates(RatesText, IsLnActive);
+        if (rates.Count == 0)
+            return;
+
+        double? odOverride;
+        double? hpOverride;
+        try
+        {
+            odOverride = ParseOdOverride();
+            hpOverride = IsCompactActive ? CompactHp : ParseHpOverride();
+        }
+        catch (Exception ex)
+        {
+            StatusText = ex.Message;
+            return;
+        }
+
+        _config.Rates = RatesText;
+        _config.Format = FormatText;
+        _config.Pitch = PitchEnabled;
+        _config.ScaleOd = ScaleOdEnabled;
+        _config.OdOverrideEnabled = FixedOdEnabled;
+        _config.OdOverride = FixedOdText;
+        _config.HpOverrideEnabled = FixedHpEnabled;
+        _config.HpOverride = FixedHpText;
+        _config.Bitrate = CurrentBitrate;
+        _config.LnMode = CurrentLnMode;
+        _config.LnDensity = CurrentLnDensity;
+        _config.LnGap = CurrentLnGap;
+        ConfigStore.Save(_config);
+
+        ShowResultCard = false;
+        IsBusy = true;
+        ProgressValue = 0;
+        ProgressLabel = "Creating rates · 0%";
+        var logSb = new StringBuilder();
+        LogText = "";
+
+        var request = new RateGenerationRequest(
+            Beatmap: SelectedMap,
+            Rates: rates,
+            Format: FormatText,
+            Pitch: PitchEnabled,
+            ScaleOd: ScaleOdEnabled,
+            OdOverride: odOverride,
+            HpOverride: hpOverride,
+            Bitrate: CurrentBitrate,
+            LnMode: CurrentLnMode,
+            LnDensity: CurrentLnDensity,
+            LnGap: CurrentLnGap);
+
+        try
+        {
+            var results = await _generator.GenerateAsync(
+                request,
+                FfmpegPath,
+                onProgress: p => Dispatcher.UIThread.Post(() =>
+                {
+                    ProgressValue = p;
+                    ProgressLabel = $"Creating rates · {p:P0}";
+                }),
+                onLog: line => Dispatcher.UIThread.Post(() =>
+                {
+                    logSb.AppendLine(line);
+                    LogText = logSb.ToString();
+                }));
+
+            ProgressValue = 1.0;
+            ProgressLabel = "Complete · 100%";
+            var created = results.Count(r => r.Created);
+            var reused = results.Count - created;
+
+            if (results.Count > 0)
+            {
+                var folder = Path.GetDirectoryName(results[0].Path)!;
+                _lastOutputFolder = folder;
+                ResultTitle = created > 0
+                    ? $"Created {created} rate{(created == 1 ? "" : "s")}"
+                    : $"All {reused} rate{(reused == 1 ? "" : "s")} already existed";
+                ResultSubtitle = $"{Path.GetFileName(folder)} · Press F5 in osu! song select";
+                ShowResultCard = true;
+                StatusText = created > 0
+                    ? $"Created {created}; already existed {reused}. Press F5 in osu! song select."
+                    : $"All {reused} map(s) already exist; no new difficulty was added.";
+            }
+            else
+            {
+                StatusText = "Conversion finished.";
+            }
+
+            IsBusy = false;
+            if (created > 0)
+                await ScanSongsAsync();
+        }
+        catch (Exception ex)
+        {
+            IsBusy = false;
+            LogsExpanded = true;
+            ProgressLabel = "Creating rates failed";
+            logSb.AppendLine($"ERROR: {ex.Message}");
+            LogText = logSb.ToString();
+            StatusText = $"Conversion failed: {ex.Message}";
+        }
+    }
+
+    private void SavePreviewPreferences()
+    {
+        _config.PreviewNoteSpeed = Preview.NoteSpeed;
+        _config.PreviewDimOpacity = Preview.DimOpacity;
+        _config.PreviewVolume = Preview.Volume;
+        _config.PreviewSkinName = Preview.SelectedSkin?.Name;
+        ConfigStore.Save(_config);
+    }
+
+    public void Dispose()
+    {
+        Preview.PreferencesChanged -= SavePreviewPreferences;
+        Preview.Dispose();
+        _searchDebounceCts?.Cancel();
+        StopFollowLoop();
+        _memoryService.Dispose();
+        foreach (var bmp in _bgCache.Values)
+            bmp?.Dispose();
+        _bgCache.Clear();
+    }
+}
