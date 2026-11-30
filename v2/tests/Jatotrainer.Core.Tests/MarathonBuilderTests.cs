@@ -244,7 +244,7 @@ public sealed class MarathonBuilderTests : IDisposable
         Assert.Contains("\"background (Hard).jpg\"", hard);
 
         // Same difficulty name again: refused, and nothing in the set changes.
-        await Assert.ThrowsAsync<ArgumentException>(() => MarathonBuilder.BuildMarathonAsync(Request("Hard")));
+        await Assert.ThrowsAsync<DifficultyExistsException>(() => MarathonBuilder.BuildMarathonAsync(Request("Hard")));
         Assert.Equal(files.Count, Directory.GetFiles(first.DestinationFolder).Length);
 
         // With Overwrite: [Hard] is rebuilt in place, its old audio/collage replaced (not piled up), [Easy] untouched.

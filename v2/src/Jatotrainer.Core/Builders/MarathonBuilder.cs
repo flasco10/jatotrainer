@@ -44,6 +44,9 @@ public sealed class MarathonBuildRequest
     public bool Overwrite { get; init; }  // same name + difficulty already built: replace it instead of refusing
 }
 
+/// <summary>The set already has this difficulty; build again with Overwrite to replace it.</summary>
+public sealed class DifficultyExistsException(string message) : ArgumentException(message);
+
 public sealed record MarathonBuildResult(string DestinationFolder, List<int> SongOffsetsMs);
 
 public static class MarathonBuilder
@@ -655,7 +658,7 @@ public static class MarathonBuilder
         if (addingToSet && File.Exists(Path.Combine(destination, filename)))
         {
             if (!request.Overwrite)
-                throw new ArgumentException($"This marathon already has a difficulty named [{version}]. Choose a different difficulty name, or turn on \"Replace this difficulty\".");
+                throw new DifficultyExistsException($"This marathon already has [{version}].");
             replaced = FilesOfDifficulty(destination, filename);
         }
 
@@ -665,8 +668,11 @@ public static class MarathonBuilder
         if (addingToSet)
         {
             var tag = RateBuilder.SafeName(version);
-            audioName = FreeName(destination, $"audio ({tag})", ".mp3", replaced);
-            backgroundName = FreeName(destination, $"background ({tag})", ".jpg", replaced);
+            // A replaced difficulty keeps its old file names (they're freed); otherwise pick new ones.
+            audioName = replaced.FirstOrDefault(n => n.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase))
+                        ?? FreeName(destination, $"audio ({tag})", ".mp3", replaced);
+            backgroundName = replaced.FirstOrDefault(n => n.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase))
+                             ?? FreeName(destination, $"background ({tag})", ".jpg", replaced);
         }
 
         var prepared = new List<PreparedEntry>(request.Entries.Count);
