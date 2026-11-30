@@ -732,8 +732,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             var folder = Path.GetDirectoryName(path)!;
             var send = SendToOsu ? await Task.Run(() => OsuImport.SendFolder(folder, SongsDir)) : OsuSendResult.Unavailable;
-            await ScanSongsAsync();  // lists the new difficulty; its status line would hide the message, so set that after
             StatusText = $"{message} {OsuImport.Describe(send)}.";
+            await ScanSongsCoreAsync(keepStatus: true);  // lists the new difficulty
         }
         catch (Exception ex)
         {
@@ -742,7 +742,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
-    public async Task ScanSongsAsync()
+    public Task ScanSongsAsync() => ScanSongsCoreAsync(keepStatus: false);
+
+    // keepStatus: a rescan right after a build keeps that build's result in the status line instead of the scan summary.
+    private async Task ScanSongsCoreAsync(bool keepStatus)
     {
         if (IsBusy)
             return;
@@ -761,7 +764,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         try
         {
             var dir = SongsDir;
-            var (maps, stats) = await Task.Run(() => SongsScanner.ScanSongs(dir, progress));
+            var (maps, stats) = await Task.Run(() =>
+            {
+                var result = SongsScanner.ScanSongs(dir, progress);
+                // The scan leaves ~30 MB of parse garbage that the GC would otherwise keep committed for a long time.
+                GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+                return result;
+            });
             _allMaps = maps;
             RefreshList();
             SyncBuildersContext();
@@ -773,7 +782,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     SelectMap(found);
             }
 
-            StatusText = $"Songs: {SongsDir}\n{stats.Folders} folders, {stats.Files} .osu files, {stats.Mania} mania difficulties"
+            if (!keepStatus)
+                StatusText = $"Songs: {SongsDir}\n{stats.Folders} folders, {stats.Files} .osu files, {stats.Mania} mania difficulties"
                 + (stats.FromOsuDb > 0 ? $" ({stats.FromOsuDb} from osu!.db)" : "")
                 + (IsFfmpegMissing ? "\n(ffmpeg missing - audio can't be made)" : "");
         }
@@ -1132,7 +1142,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
             IsBusy = false;
             if (created > 0)
-                await ScanSongsAsync();
+                await ScanSongsCoreAsync(keepStatus: true);
         }
         catch (Exception ex)
         {

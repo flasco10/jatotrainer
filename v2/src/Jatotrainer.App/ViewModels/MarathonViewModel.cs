@@ -176,7 +176,20 @@ public sealed partial class MarathonViewModel : ObservableObject
 
     public string OutputFolderPreview => string.IsNullOrWhiteSpace(MarathonName)
         ? "Various Artists - (enter marathon name)"
-        : $"Various Artists - {MarathonName.Trim()}";
+        : $"Various Artists - {MarathonName.Trim()}" + (ExistingSetFolder ? " · adds a difficulty to this existing set" : "");
+
+    // Same name as a marathon already in Songs: the build adds this difficulty to it (see MarathonBuilder).
+    private bool ExistingSetFolder
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(MarathonName) || string.IsNullOrWhiteSpace(_songsDir))
+                return false;
+            // Same folder name the builder uses; computed directly so an empty Creator/OD box doesn't hide the hint.
+            var folderName = RateBuilder.SafeName($"Various Artists - {MarathonName.Trim()}");
+            return folderName.Length > 0 && Directory.Exists(Path.Combine(_songsDir, folderName));
+        }
+    }
 
     public string GlobalSelectedChipText => GlobalSelectedMap is { } m ? $"+ From osu!: {m.Title} [{m.Version}]" : "";
     public string GlobalSelectedTooltip => GlobalSelectedMap is { } m
@@ -813,6 +826,7 @@ public sealed partial class MarathonViewModel : ObservableObject
             ResultSubtitle = $"{Path.GetFileName(result.DestinationFolder)} · {where}";
             ShowResultCard = true;
             StatusText = $"Marathon created at {result.DestinationFolder}. {where}.";
+            OnPropertyChanged(nameof(OutputFolderPreview));  // the set now exists: a rebuild would add a difficulty
             OnBuildCompleted?.Invoke();
         }
         catch (Exception ex)

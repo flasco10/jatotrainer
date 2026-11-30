@@ -52,7 +52,37 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _sectionStartText = "";
     [ObservableProperty] private string _sectionEndText = "";
 
-    private double _builtRate = 1.0;  // the preview runs on the rated timeline; sections are cut on the original map's
+    private double _builtRate = 1.0;
+    private string? _sectionMapPath;
+
+    partial void OnSectionStartTextChanged(string value) => OnPropertyChanged(nameof(SectionHint));
+    partial void OnSectionEndTextChanged(string value) => OnPropertyChanged(nameof(SectionHint));
+    partial void OnChartChanged(ChartPreviewData? value) => OnPropertyChanged(nameof(SectionHint));
+
+    /// <summary>Live check under the section boxes: a problem, or how many notes the section would keep.</summary>
+    public string SectionHint
+    {
+        get
+        {
+            var startText = SectionStartText.Trim();
+            var endText = SectionEndText.Trim();
+            if (startText.Length == 0 && endText.Length == 0)
+                return "";
+            var start = SectionCutter.ParseTime(startText);
+            var end = SectionCutter.ParseTime(endText);
+            if ((startText.Length > 0 && start is null) || (endText.Length > 0 && end is null))
+                return "Type times like 1:05 or 1:05.5";
+            if (start is null || end is null)
+                return "";
+            if (end <= start)
+                return "End must be after Start";
+            if (Chart is not { } chart)
+                return "";
+            // Preview notes run on the rated timeline; the section is on the original map's.
+            var count = chart.Notes.Count(n => n.StartMs * _builtRate >= start - 0.5 && n.StartMs * _builtRate <= end + 0.5);
+            return count == 0 ? "No notes in this range" : $"{count:N0} notes";
+        }
+    }  // the preview runs on the rated timeline; sections are cut on the original map's
 
     /// <summary>A section was cut (Path set) or refused (Path null); the message is for the status line.</summary>
     public event Action<string, string?>? SectionResult;
@@ -189,10 +219,12 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
             _lnDensity != lnDensity ||
             _lnGap != lnGap;
 
-        if (mapChanged)
+        // Only a different chart clears the section; the rescan after a cut briefly drops and reselects the same one.
+        if (map is not null && !string.Equals(map.Path, _sectionMapPath, StringComparison.OrdinalIgnoreCase))
         {
             SectionStartText = "";
             SectionEndText = "";
+            _sectionMapPath = map.Path;
         }
         _map = map;
         _targetRate = Math.Clamp(rate, 0.1, 5.0);
@@ -419,8 +451,8 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
         if (ct.IsCancellationRequested || _disposed)
             return;
 
-        Chart = built;
         _builtRate = effectiveRate;
+        Chart = built;
         ActiveSkin = OsuSkinLoader.LoadManiaSkin(SelectedSkin, built.Keys);
 
         var rateLabel = RateBuilder.FormatRate(effectiveRate);
