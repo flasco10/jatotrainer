@@ -113,9 +113,9 @@
                          FontSize="12" Foreground="#94a3b8" TextWrapping="Wrap" TextAlignment="Center" />
               <Border Height="1" Background="#1f2840" Margin="0,4" />
               <StackPanel Spacing="4">
-                <TextBlock Text="• Multiple rates per song (e.g. 1, 1.1, 1.2)" FontSize="11.5" Foreground="#cbd5e1" />
-                <TextBlock Text="• Shared backgrounds are stored once" FontSize="11.5" Foreground="#cbd5e1" />
-                <TextBlock Text="• Optional 8-bit PNG quantization &amp; Various Artists tags" FontSize="11.5" Foreground="#cbd5e1" />
+                <TextBlock Text="• Multiple rates per song (e.g. 1, 1.1, 1.2)" FontSize="11.5" Foreground="#cbd5e1" TextWrapping="Wrap" />
+                <TextBlock Text="• Shared backgrounds are stored once" FontSize="11.5" Foreground="#cbd5e1" TextWrapping="Wrap" />
+                <TextBlock Text="• Optional 8-bit PNG quantization &amp; Various Artists tags" FontSize="11.5" Foreground="#cbd5e1" TextWrapping="Wrap" />
               </StackPanel>
             </StackPanel>
           </Border>

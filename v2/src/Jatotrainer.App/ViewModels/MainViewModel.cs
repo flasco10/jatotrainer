@@ -210,6 +210,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     partial void OnIsInlinePreviewOpenChanged(bool value)
     {
+        ApplyNarrowLayout();
         OnPropertyChanged(nameof(LibraryWidth));
         OnPropertyChanged(nameof(PreviewToggleLabel));
         SyncPreviewContext();
@@ -661,9 +662,36 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void SelectTab(AppTab tab) => ActiveTab = tab;
 
+    // Library + settings + preview need ~1400 px; below that the settings column gets crushed. While the preview is
+    // open on a narrow window, hide the library (not saved: only a manual toggle is) and bring it back afterwards.
+    private bool _libraryAutoHidden;
+    private double _windowWidth = double.MaxValue;
+
+    public void UpdateWindowWidth(double width)
+    {
+        _windowWidth = width;
+        ApplyNarrowLayout();
+    }
+
+    private void ApplyNarrowLayout()
+    {
+        var cramped = IsInlinePreviewOpen && _windowWidth < 1400;
+        if (cramped && SidebarExpanded)
+        {
+            SidebarExpanded = false;
+            _libraryAutoHidden = true;
+        }
+        else if (!cramped && _libraryAutoHidden)
+        {
+            _libraryAutoHidden = false;
+            SidebarExpanded = true;
+        }
+    }
+
     [RelayCommand]
     private void ToggleSidebar()
     {
+        _libraryAutoHidden = false;  // the user's own choice wins
         SidebarExpanded = !SidebarExpanded;
         _config.SidebarExpanded = SidebarExpanded;
         ConfigStore.Save(_config);

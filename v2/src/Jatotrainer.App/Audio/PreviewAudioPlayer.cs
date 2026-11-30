@@ -160,7 +160,7 @@ public sealed class PreviewAudioPlayer : IDisposable
         {
             StatusMessage = isOneX
                 ? $"FFmpeg needed for {ext} (silent preview)"
-                : $"FFmpeg needed for {rate:0.##}x audio (silent preview)";
+                : $"FFmpeg needed for {rate.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)}x audio (silent preview)";
             return;
         }
 
@@ -174,7 +174,7 @@ public sealed class PreviewAudioPlayer : IDisposable
 
         try
         {
-            StatusMessage = isOneX ? "Decoding audio..." : $"Decoding {rate:0.##}x audio...";
+            StatusMessage = isOneX ? "Decoding audio..." : $"Decoding {rate.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)}x audio...";
             await FfmpegService.DecodeToWavAsync(ffmpeg, audioPath, wavPath, rate, pitch, ct);
             if (ct.IsCancellationRequested)
                 return;

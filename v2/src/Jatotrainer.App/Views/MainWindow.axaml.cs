@@ -73,6 +73,7 @@ public sealed partial class MainWindow : Window
         FitToScreen();
         RestoreWindow();
         vm.OpenCardPreviewWindow = OpenCardPreviewWindow;
+        SizeChanged += (_, e) => _vm.UpdateWindowWidth(e.NewSize.Width);
         Closing += (_, _) =>
         {
             if (WindowState == WindowState.Normal)

@@ -149,7 +149,10 @@ public sealed partial class MarathonViewModel : ObservableObject
     }
     public string SelectedTileZoomLabel => SelectedTile is null
         ? "1.0×"
-        : $"Tile {SelectedTileIndex + 1} · {SelectedTile.Zoom:0.0}×";
+        : $"Tile {SelectedTileIndex + 1} · {SelectedTile.Zoom.ToString("0.0", CultureInfo.InvariantCulture)}×";
+
+    // Dragging a tile keeps the same song selected but changes its position, so refresh the "Tile N" label too.
+    partial void OnSelectedTileIndexChanged(int value) => OnPropertyChanged(nameof(SelectedTileZoomLabel));
 
     public string SummaryStatsLine
     {
