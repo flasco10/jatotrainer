@@ -115,7 +115,7 @@
                        Foreground="#94a3b8" VerticalAlignment="Center" />
           </Grid>
 
-          <TextBlock Text="Drag a tile by its title bar to reorder songs · drag the picture to pan its crop"
+          <TextBlock Text="Drag a tile by its title bar to reorder songs · drag the picture to pan its crop" TextWrapping="Wrap" TextAlignment="Center"
                      FontSize="11.5" Foreground="#94a3b8" HorizontalAlignment="Center"
                      IsVisible="{Binding HasNoSelectedTile}" />
         </StackPanel>
