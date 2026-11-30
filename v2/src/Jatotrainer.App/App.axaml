@@ -72,6 +72,33 @@
     </Style>
     <Style Selector="TextBox">
       <Setter Property="CornerRadius" Value="{StaticResource RadiusField}" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <!-- Multi-line boxes (logs) read from the top. -->
+    <Style Selector="TextBox[AcceptsReturn=True]">
+      <Setter Property="VerticalContentAlignment" Value="Top" />
+    </Style>
+    <!-- Small fields on queue cards: inputs, dropdown and checkbox share one 30 px row with centred text. -->
+    <Style Selector="TextBox.cardfield">
+      <Setter Property="MinHeight" Value="30" />
+      <Setter Property="Height" Value="30" />
+      <Setter Property="FontSize" Value="11.5" />
+      <Setter Property="Padding" Value="8,0" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="ComboBox.cardfield">
+      <Setter Property="MinHeight" Value="30" />
+      <Setter Property="Height" Value="30" />
+      <Setter Property="FontSize" Value="11.5" />
+      <Setter Property="Padding" Value="8,0,4,0" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="CheckBox.cardfield">
+      <Setter Property="MinHeight" Value="30" />
+      <Setter Property="Height" Value="30" />
+      <Setter Property="FontSize" Value="11.5" />
+      <Setter Property="VerticalAlignment" Value="Bottom" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
     <!-- List rows (chart library, queues): Field radius = list card 14 minus its 4 px inset. Segmented/menu items override below. -->
     <Style Selector="ListBoxItem">

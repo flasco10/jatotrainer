@@ -147,18 +147,17 @@
                       <Grid ColumnDefinitions="95,*,*,Auto">
                         <StackPanel Grid.Column="0" Margin="0,0,8,0" Spacing="2">
                           <TextBlock Text="Rates" FontSize="10.5" Foreground="#94a3b8" />
-                          <TextBox Text="{Binding RatesText}" FontSize="11.5" Padding="6,4" />
+                          <TextBox Classes="cardfield" Text="{Binding RatesText}" />
                         </StackPanel>
                         <StackPanel Grid.Column="1" Margin="0,0,8,0" Spacing="2">
                           <TextBlock Text="Diff name" FontSize="10.5" Foreground="#94a3b8" />
-                          <TextBox Text="{Binding Diffname}" FontSize="11.5" Padding="6,4" />
+                          <TextBox Classes="cardfield" Text="{Binding Diffname}" />
                         </StackPanel>
                         <StackPanel Grid.Column="2" Margin="0,0,8,0" Spacing="2">
                           <TextBlock Text="Artist" FontSize="10.5" Foreground="#94a3b8" />
-                          <TextBox Text="{Binding ArtistOverride}" FontSize="11.5" Padding="6,4" />
+                          <TextBox Classes="cardfield" Text="{Binding ArtistOverride}" />
                         </StackPanel>
-                        <CheckBox Grid.Column="3" Content="Change pitch" IsChecked="{Binding Pitch}" FontSize="11.5"
-                                  VerticalAlignment="Bottom" Margin="0,0,0,3" />
+                        <CheckBox Grid.Column="3" Classes="cardfield" Content="Change pitch" IsChecked="{Binding Pitch}" />
                       </Grid>
                     </StackPanel>
                   </Border>

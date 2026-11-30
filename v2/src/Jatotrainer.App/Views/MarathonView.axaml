@@ -189,19 +189,19 @@
                         <Grid ColumnDefinitions="64,74,72,80,Auto">
                           <StackPanel Grid.Column="0" Margin="0,0,6,0" Spacing="2">
                             <TextBlock Text="Rate" FontSize="11" Foreground="#94a3b8" />
-                            <TextBox Text="{Binding RateText}" FontSize="11.5" Padding="6,3" />
+                            <TextBox Classes="cardfield" Text="{Binding RateText}" />
                           </StackPanel>
                           <StackPanel Grid.Column="1" Margin="0,0,6,0" Spacing="2">
                             <TextBlock Text="Break (s)" FontSize="11" Foreground="#94a3b8" />
-                            <TextBox Text="{Binding BreakAfterText}" FontSize="11.5" Padding="6,3" />
+                            <TextBox Classes="cardfield" Text="{Binding BreakAfterText}" />
                           </StackPanel>
                           <StackPanel Grid.Column="2" Margin="0,0,6,0" Spacing="2">
                             <TextBlock Text="Weight" FontSize="11" Foreground="#94a3b8" />
-                            <TextBox Text="{Binding WeightText}" FontSize="11.5" Padding="6,3" />
+                            <TextBox Classes="cardfield" Text="{Binding WeightText}" />
                           </StackPanel>
                           <StackPanel Grid.Column="3" Margin="0,0,8,0" Spacing="2">
                             <TextBlock Text="Row" FontSize="11" Foreground="#94a3b8" />
-                            <ComboBox SelectedItem="{Binding SelectedRowOption}" Padding="8,2,4,2" MinHeight="30" FontSize="11">
+                            <ComboBox Classes="cardfield" SelectedItem="{Binding SelectedRowOption}">
                               <x:String>Auto</x:String>
                               <x:String>1</x:String>
                               <x:String>2</x:String>
@@ -209,8 +209,7 @@
                               <x:String>4</x:String>
                             </ComboBox>
                           </StackPanel>
-                          <CheckBox Grid.Column="4" Content="Change pitch" IsChecked="{Binding Pitch}" FontSize="11.5"
-                                    VerticalAlignment="Bottom" Margin="0,0,0,2" />
+                          <CheckBox Grid.Column="4" Classes="cardfield" Content="Change pitch" IsChecked="{Binding Pitch}" />
                         </Grid>
                       </StackPanel>
                     </Border>
