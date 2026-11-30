@@ -39,11 +39,10 @@ dotnet publish $appProj `
 
 if ($LASTEXITCODE -ne 0) { throw "Publish failed ($LASTEXITCODE)" }
 
-# Bundle ffmpeg.exe next to the app. Prefer the slim build from build_ffmpeg.sh, then v1's bundled copy, then PATH.
+# Bundle ffmpeg.exe next to the app. Prefer the slim build from build_ffmpeg.sh, then one in the repo root or on PATH.
 $pathFfmpeg = (Get-Command ffmpeg.exe -ErrorAction SilentlyContinue).Source
 $ffmpegCandidates = @(
     (Join-Path $repoRoot "build-tools\audio\ffmpeg.exe"),
-    (Join-Path $repoRoot "dist\jatotrainer\ffmpeg.exe"),
     (Join-Path $repoRoot "ffmpeg.exe"),
     $pathFfmpeg
 ) | Where-Object { $_ }
