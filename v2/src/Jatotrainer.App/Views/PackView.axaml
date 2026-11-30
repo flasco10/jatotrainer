@@ -128,7 +128,15 @@
                     <StackPanel Spacing="6">
                       <Grid ColumnDefinitions="*,Auto,Auto,Auto">
                         <StackPanel Grid.Column="0" Margin="0,0,8,0">
-                          <TextBlock Text="{Binding HeaderLine}" FontWeight="Bold" FontSize="12.5" TextTrimming="CharacterEllipsis" />
+                          <Grid ColumnDefinitions="Auto,*">
+                            <Border Grid.Column="0" MinWidth="22" Height="18" Margin="0,0,7,0" Padding="5,0"
+                                    CornerRadius="{StaticResource RadiusPill}" Background="#24324d" VerticalAlignment="Center">
+                              <TextBlock Text="{Binding Index}" FontSize="10.5" FontWeight="SemiBold" Foreground="#cbd5e1"
+                                         HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <TextBlock Grid.Column="1" Text="{Binding TitleLine}" FontWeight="SemiBold" FontSize="12.5"
+                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                          </Grid>
                           <TextBlock Text="{Binding MetaLine}" FontSize="11" Foreground="#94a3b8" TextTrimming="CharacterEllipsis" />
                         </StackPanel>
                         <Button Grid.Column="1" Classes="subtle" Content="↑" Command="{Binding MoveUpCommand}" Padding="8,3" Margin="0,0,4,0" />

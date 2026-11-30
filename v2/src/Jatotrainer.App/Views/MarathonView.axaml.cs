@@ -16,6 +16,11 @@ public sealed partial class MarathonView : UserControl
             if (DataContext is MarathonViewModel vm)
                 vm.SelectTile(idx);
         };
+        CollagePreview.TileMoveRequested += (from, to) =>
+        {
+            if (DataContext is MarathonViewModel vm)
+                vm.MoveEntry(from, to);
+        };
         CollagePreview.TileFocusDragged += (idx, fx, fy) =>
         {
             if (DataContext is MarathonViewModel vm)
