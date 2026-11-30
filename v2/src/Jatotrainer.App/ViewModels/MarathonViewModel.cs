@@ -218,6 +218,9 @@ public sealed partial class MarathonViewModel : ObservableObject
         }
     }
 
+    /// <summary>Set by the main view model from the shared "send to osu!" setting.</summary>
+    public bool SendToOsu { get; set; } = true;
+
     public void UpdateContext(
         string? songsDir,
         string? ffmpegPath,
@@ -750,9 +753,13 @@ public sealed partial class MarathonViewModel : ObservableObject
             ProgressValue = 1.0;
             ProgressLabel = "Marathon complete · 100%";
             ResultTitle = $"Created marathon ({Entries.Count} songs)";
-            ResultSubtitle = $"{Path.GetFileName(result.DestinationFolder)} · Press F5 in osu! song select";
+            var send = SendToOsu
+                ? await Task.Run(() => OsuImport.SendFolder(result.DestinationFolder, _songsDir))
+                : OsuSendResult.Unavailable;
+            var where = OsuImport.Describe(send);
+            ResultSubtitle = $"{Path.GetFileName(result.DestinationFolder)} · {where}";
             ShowResultCard = true;
-            StatusText = $"Marathon created at {result.DestinationFolder}. Press F5 in osu! song select.";
+            StatusText = $"Marathon created at {result.DestinationFolder}. {where}.";
             OnBuildCompleted?.Invoke();
         }
         catch (Exception ex)

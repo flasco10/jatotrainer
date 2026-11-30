@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Jatotrainer.Core.Builders;
 using Jatotrainer.Core.Config;
+using Jatotrainer.Core.Osu;
 using Jatotrainer.Core.Models;
 
 namespace Jatotrainer.App.ViewModels;
@@ -140,6 +141,9 @@ public sealed partial class PackViewModel : ObservableObject
             HasPendingDraft = true;
         }
     }
+
+    /// <summary>Set by the main view model from the shared "send to osu!" setting.</summary>
+    public bool SendToOsu { get; set; } = true;
 
     public void UpdateContext(
         string? songsDir,
@@ -455,9 +459,13 @@ public sealed partial class PackViewModel : ObservableObject
             ProgressValue = 1.0;
             ProgressLabel = "Pack complete · 100%";
             ResultTitle = $"Created pack with {result.ChartsCreated} difficulty file{(result.ChartsCreated == 1 ? "" : "s")}";
-            ResultSubtitle = $"{Path.GetFileName(result.DestinationFolder)} · Press F5 in osu! song select";
+            var send = SendToOsu
+                ? await Task.Run(() => OsuImport.SendFolder(result.DestinationFolder, _songsDir))
+                : OsuSendResult.Unavailable;
+            var where = OsuImport.Describe(send);
+            ResultSubtitle = $"{Path.GetFileName(result.DestinationFolder)} · {where}";
             ShowResultCard = true;
-            StatusText = $"Pack created at {result.DestinationFolder}. Press F5 in osu! song select.";
+            StatusText = $"Pack created at {result.DestinationFolder}. {where}.";
             OnBuildCompleted?.Invoke();
         }
         catch (Exception ex)
