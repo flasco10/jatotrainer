@@ -292,6 +292,8 @@
             <CheckBox Content="Trim long intros &amp; outros (2s lead / 1s tail)" IsChecked="{Binding Trim}" FontSize="12" />
             <CheckBox Content="End each song right at its last note (no 1s tail)" IsChecked="{Binding StopAtLastNote}"
                       IsEnabled="{Binding Trim}" FontSize="12" Margin="24,-4,0,0" />
+            <CheckBox Content="Replace this difficulty if it already exists" IsChecked="{Binding OverwriteDifficulty}" FontSize="12"
+                      ToolTip.Tip="Rebuilding the same marathon name and difficulty name replaces the old one (other difficulties in the set stay)" />
 
             <!-- Marathon Output Summary Card -->
             <Border Classes="summary" Margin="0,2,0,0">

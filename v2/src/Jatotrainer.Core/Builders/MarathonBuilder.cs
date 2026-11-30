@@ -41,6 +41,7 @@ public sealed class MarathonBuildRequest
     public bool Trim { get; init; } = true;
     public bool StopAtLastNote { get; init; }  // with Trim: no tail after the last note
     public bool SizeTilesByLength { get; init; }  // Auto weight: song length instead of equal tiles
+    public bool Overwrite { get; init; }  // same name + difficulty already built: replace it instead of refusing
 }
 
 public sealed record MarathonBuildResult(string DestinationFolder, List<int> SongOffsetsMs);
@@ -52,12 +53,35 @@ public static class MarathonBuilder
         => Directory.EnumerateFiles(folder, "*.osu").Any(f =>
             File.ReadLines(f).Any(l => l.StartsWith("Tags:", StringComparison.Ordinal) && l.Contains("jatotrainer", StringComparison.Ordinal)));
 
-    private static string FreeName(string folder, string stem, string ext)
+    private static string FreeName(string folder, string stem, string ext, ICollection<string> freed)
     {
+        bool Taken(string n) => File.Exists(Path.Combine(folder, n)) && !freed.Contains(n);
         var name = stem + ext;
-        for (var i = 2; File.Exists(Path.Combine(folder, name)); i++)
+        for (var i = 2; Taken(name); i++)
             name = $"{stem} {i}{ext}";
         return name;
+    }
+
+    /// <summary>The difficulty's .osu plus its audio and background, unless another difficulty still uses them.</summary>
+    private static List<string> FilesOfDifficulty(string folder, string osuName)
+    {
+        var doc = OsuFile.Parse(Path.Combine(folder, osuName));
+        var own = new List<string> { osuName };
+        var audio = OsuFile.GetKv(doc.GetSection("General"), "AudioFilename");
+        if (!string.IsNullOrWhiteSpace(audio))
+            own.Add(audio.Trim());
+        foreach (var line in doc.GetSection("Events"))
+        {
+            var p = line.Split(',');
+            if (p.Length >= 3 && p[0].Trim() == "0")
+                own.Add(p[2].Trim().Trim('"'));
+        }
+        var others = Directory.EnumerateFiles(folder, "*.osu")
+            .Where(f => !Path.GetFileName(f).Equals(osuName, StringComparison.OrdinalIgnoreCase))
+            .Select(File.ReadAllText).ToList();
+        return own.Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(n => n == osuName || (File.Exists(Path.Combine(folder, n)) && !others.Any(t => t.Contains(n, StringComparison.OrdinalIgnoreCase))))
+            .ToList();
     }
 
     public const int CollageWidth = 1920;
@@ -602,7 +626,7 @@ public static class MarathonBuilder
         CancellationToken ct = default)
     {
         var (name, creator, od, hp, folderName) = PackBuilder.ValidateSettings(
-            request.Name, request.Creator, request.OdText, request.HpText);
+            request.Name, request.Creator, request.OdText, request.HpText, "marathon");
 
         var version = string.IsNullOrWhiteSpace(request.Version) ? "Marathon" : request.Version.Trim();
         if (version.Contains('\r') || version.Contains('\n'))
@@ -627,8 +651,13 @@ public static class MarathonBuilder
         var rawStem = $"Various Artists - {PackBuilder.PlainTitle(name)} ({creator}) [{version}]";
         var filename = RateBuilder.FitStem(
             destination, rawStem, ".osu", maxStem: 180, fallbackPrefix: "marathon", fallbackSeed: rawStem) + ".osu";
+        var replaced = new List<string>();
         if (addingToSet && File.Exists(Path.Combine(destination, filename)))
-            throw new ArgumentException($"This marathon already has a difficulty named [{version}]. Choose a different difficulty name.");
+        {
+            if (!request.Overwrite)
+                throw new ArgumentException($"This marathon already has a difficulty named [{version}]. Choose a different difficulty name, or turn on \"Replace this difficulty\".");
+            replaced = FilesOfDifficulty(destination, filename);
+        }
 
         // Each difficulty has its own song order, so it needs its own audio and collage inside a shared folder.
         var audioName = "audio.mp3";
@@ -636,8 +665,8 @@ public static class MarathonBuilder
         if (addingToSet)
         {
             var tag = RateBuilder.SafeName(version);
-            audioName = FreeName(destination, $"audio ({tag})", ".mp3");
-            backgroundName = FreeName(destination, $"background ({tag})", ".jpg");
+            audioName = FreeName(destination, $"audio ({tag})", ".mp3", replaced);
+            backgroundName = FreeName(destination, $"background ({tag})", ".jpg", replaced);
         }
 
         var prepared = new List<PreparedEntry>(request.Entries.Count);
@@ -887,9 +916,18 @@ public static class MarathonBuilder
 
             Directory.CreateDirectory(destination);
             var copied = new List<string>();
+            // A replaced difficulty's files are moved aside (not deleted) until the new ones are in, so a failure can put them back.
+            var aside = Path.Combine(work, "replaced");
+            Directory.CreateDirectory(aside);
+            var movedAside = new List<string>();
             try
             {
-                // Never overwrite: in an existing set every file name here is new.
+                foreach (var oldFile in replaced)
+                {
+                    File.Move(Path.Combine(destination, oldFile), Path.Combine(aside, oldFile));
+                    movedAside.Add(oldFile);
+                }
+                // Never overwrite: every file name here is new or was just moved aside.
                 foreach (var file in Directory.EnumerateFiles(stage))
                 {
                     var target = Path.Combine(destination, Path.GetFileName(file));
@@ -900,7 +938,10 @@ public static class MarathonBuilder
             catch
             {
                 if (addingToSet)
+                {
                     foreach (var f in copied) { try { File.Delete(f); } catch { } }
+                    foreach (var oldFile in movedAside) { try { File.Move(Path.Combine(aside, oldFile), Path.Combine(destination, oldFile)); } catch { } }
+                }
                 else
                     try { Directory.Delete(destination, recursive: true); } catch { }
                 throw;

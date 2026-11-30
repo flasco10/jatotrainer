@@ -112,6 +112,7 @@ public sealed partial class MarathonViewModel : ObservableObject
     [ObservableProperty] private bool _trim = true;
     [ObservableProperty] private bool _stopAtLastNote;
     [ObservableProperty] private bool _sizeTilesByLength;
+    [ObservableProperty] private bool _overwriteDifficulty;
     [ObservableProperty] private string _breakAllText = "";
     [ObservableProperty] private int _gap = 4;
     [ObservableProperty] private string _selectedPerRowOption = "4";
@@ -802,7 +803,8 @@ public sealed partial class MarathonViewModel : ObservableObject
                 PerRow = perRow,
                 Trim = Trim,
                 StopAtLastNote = StopAtLastNote,
-                SizeTilesByLength = SizeTilesByLength
+                SizeTilesByLength = SizeTilesByLength,
+                Overwrite = OverwriteDifficulty
             };
 
             var progress = new Progress<(double Fraction, string Message)>(p =>
