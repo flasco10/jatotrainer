@@ -49,6 +49,13 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _useTransformedPreview = true;
     [ObservableProperty] private string _statsText = "";
     [ObservableProperty] private string _audioStatus = "No chart";
+    [ObservableProperty] private string _sectionStartText = "";
+    [ObservableProperty] private string _sectionEndText = "";
+
+    private double _builtRate = 1.0;  // the preview runs on the rated timeline; sections are cut on the original map's
+
+    /// <summary>A section was cut (Path set) or refused (Path null); the message is for the status line.</summary>
+    public event Action<string, string?>? SectionResult;
     [ObservableProperty] private string _peakNpsLabel = "Peak 0.0 NPS";
 
     public double EffectiveApproachMs =>
@@ -69,6 +76,44 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
 
         _tickTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(16), DispatcherPriority.Render, (_, _) => OnTick());
         RefreshSkins(null);
+    }
+
+    private string OriginalTimeNow()
+    {
+        var ms = Math.Max(0, CurrentTimeMs * _builtRate);
+        var t = TimeSpan.FromMilliseconds(ms);
+        return $"{(int)t.TotalMinutes}:{t.Seconds:00}.{t.Milliseconds / 100}";
+    }
+
+    [RelayCommand] private void SetSectionStart() => SectionStartText = OriginalTimeNow();
+    [RelayCommand] private void SetSectionEnd() => SectionEndText = OriginalTimeNow();
+
+    // Cuts the previewed map (the original, not the rate or LN version shown) to start..end as a new difficulty.
+    [RelayCommand]
+    private async Task CutSection()
+    {
+        var map = _map;
+        var start = SectionCutter.ParseTime(SectionStartText);
+        var end = SectionCutter.ParseTime(SectionEndText);
+        if (map is null)
+        {
+            SectionResult?.Invoke("Pick a chart to cut first.", null);
+            return;
+        }
+        if (start is null || end is null)
+        {
+            SectionResult?.Invoke("Set a start and an end (m:ss) for the section first.", null);
+            return;
+        }
+        try
+        {
+            var path = await Task.Run(() => SectionCutter.WriteSection(map.Path, start.Value, end.Value));
+            SectionResult?.Invoke($"Cut {SectionCutter.FormatTime(start.Value)}-{SectionCutter.FormatTime(end.Value)} into {Path.GetFileName(path)}.", path);
+        }
+        catch (Exception ex)
+        {
+            SectionResult?.Invoke($"Couldn't cut the section: {ex.Message}", null);
+        }
     }
 
     public void LoadPreferences(int noteSpeed, double dimOpacity, double volume, string? skinName)
@@ -144,6 +189,11 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
             _lnDensity != lnDensity ||
             _lnGap != lnGap;
 
+        if (mapChanged)
+        {
+            SectionStartText = "";
+            SectionEndText = "";
+        }
         _map = map;
         _targetRate = Math.Clamp(rate, 0.1, 5.0);
         _pitch = pitch;
@@ -370,6 +420,7 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
             return;
 
         Chart = built;
+        _builtRate = effectiveRate;
         ActiveSkin = OsuSkinLoader.LoadManiaSkin(SelectedSkin, built.Keys);
 
         var rateLabel = RateBuilder.FormatRate(effectiveRate);
