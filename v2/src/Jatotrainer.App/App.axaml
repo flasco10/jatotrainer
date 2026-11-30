@@ -203,6 +203,13 @@
       <Setter Property="CornerRadius" Value="{StaticResource RadiusPill}" />
       <Setter Property="Padding" Value="12,6" />
     </Style>
+    <Style Selector="ToggleButton.subtle">
+      <Setter Property="Background" Value="#171c2c" />
+      <Setter Property="BorderBrush" Value="#293147" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Foreground" Value="#eef2ff" />
+      <Setter Property="CornerRadius" Value="{StaticResource RadiusPill}" />
+    </Style>
     <Style Selector="Button.subtle:pointerover /template/ ContentPresenter">
       <Setter Property="Background" Value="#242d45" />
     </Style>
