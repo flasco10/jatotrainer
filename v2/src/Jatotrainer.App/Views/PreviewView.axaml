@@ -79,7 +79,7 @@
     <Border Grid.Row="2" Background="{StaticResource BgPanelBrush}"
             BorderBrush="{StaticResource BorderBrushSubtle}" BorderThickness="1"
             CornerRadius="{StaticResource RadiusCard}" Padding="14,10">
-      <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto" RowDefinitions="Auto,Auto">
+      <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto" RowDefinitions="Auto,Auto,Auto">
         <Button Grid.Column="0" Margin="0,0,8,0" Classes="primary" Content="{Binding PlayButtonText}"
                 Command="{Binding TogglePlayCommand}" MinWidth="72" Height="32"
                 IsEnabled="{Binding Chart, Converter={x:Static ObjectConverters.IsNotNull}}" />
@@ -110,6 +110,20 @@
                 Padding="10,4" VerticalAlignment="Center">
           <TextBlock Text="{Binding AudioStatus}" FontSize="11" Foreground="#94a3b8" />
         </Border>
+        </Grid>
+
+        <!-- Third row: cut the map down to a practice section (times are on the original map, not the rate shown). -->
+        <Grid Grid.Row="2" Grid.ColumnSpan="5" ColumnDefinitions="Auto,Auto,Auto,Auto,Auto,*,Auto" Margin="0,8,0,0"
+              IsEnabled="{Binding Chart, Converter={x:Static ObjectConverters.IsNotNull}}">
+          <Button Grid.Column="0" Classes="subtle" Content="Start" Command="{Binding SetSectionStartCommand}" Padding="8,4"
+                  ToolTip.Tip="Set the section's start to the current preview position" />
+          <TextBox Grid.Column="1" Classes="cardfield" Text="{Binding SectionStartText}" Width="58" Margin="6,0,0,0" Watermark="m:ss" />
+          <TextBlock Grid.Column="2" Text="–" Foreground="#94a3b8" VerticalAlignment="Center" Margin="5,0" />
+          <TextBox Grid.Column="3" Classes="cardfield" Text="{Binding SectionEndText}" Width="58" Watermark="m:ss" />
+          <Button Grid.Column="4" Classes="subtle" Content="End" Command="{Binding SetSectionEndCommand}" Padding="8,4" Margin="6,0,0,0"
+                  ToolTip.Tip="Set the section's end to the current preview position" />
+          <Button Grid.Column="6" Classes="primary" Content="Cut section" Command="{Binding CutSectionCommand}" Padding="10,4" Margin="6,0,0,0"
+                  ToolTip.Tip="Save start-end as a new difficulty of this map (osu! offers Skip up to it)" />
         </Grid>
       </Grid>
     </Border>

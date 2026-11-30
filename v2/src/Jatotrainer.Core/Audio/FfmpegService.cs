@@ -566,7 +566,7 @@ public sealed class RateGenerator
         return end;
     }
 
-    private static (string FileName, bool Created) PublishUnique(string folder, string fileName, string data)
+    internal static (string FileName, bool Created) PublishUnique(string folder, string fileName, string data)
     {
         var stem = Path.GetFileNameWithoutExtension(fileName);
         var ext = Path.GetExtension(fileName);

@@ -74,6 +74,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Preview.RefreshSkins(SongsDir);
         Preview.LoadPreferences(_config.PreviewNoteSpeed, _config.PreviewDimOpacity, _config.PreviewVolume, _config.PreviewSkinName);
         Preview.PreferencesChanged += SavePreviewPreferences;
+        Preview.SectionResult += OnSectionResult;
         FfmpegPath = FfmpegService.FindFfmpeg();
         Pack.OnBuildCompleted = () => _ = ScanSongsAsync();
         Pack.PreviewRequested = PreviewCard;
@@ -717,6 +718,27 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _config.SongsDir = SongsDir;
         ConfigStore.Save(_config);
         await ScanSongsAsync();
+    }
+
+    // A section cut from the preview: hand the set to osu! like a rate, then rescan so the new difficulty is listed.
+    private async void OnSectionResult(string message, string? path)
+    {
+        if (path is null)
+        {
+            StatusText = message;
+            return;
+        }
+        try
+        {
+            var folder = Path.GetDirectoryName(path)!;
+            var send = SendToOsu ? await Task.Run(() => OsuImport.SendFolder(folder, SongsDir)) : OsuSendResult.Unavailable;
+            await ScanSongsAsync();  // lists the new difficulty; its status line would hide the message, so set that after
+            StatusText = $"{message} {OsuImport.Describe(send)}.";
+        }
+        catch (Exception ex)
+        {
+            StatusText = $"{message} (couldn't send it to osu!: {ex.Message})";
+        }
     }
 
     [RelayCommand]
