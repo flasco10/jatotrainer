@@ -48,6 +48,12 @@ $bundled = $false
 foreach ($ff in $ffmpegCandidates) {
     if (Test-Path $ff) {
         Copy-Item $ff (Join-Path $outDir "ffmpeg.exe") -Force
+        # FFmpeg and LAME are (L)GPL: their licenses must ship next to the exe.
+        $ffDir = Split-Path -Parent $ff
+        if (Test-Path (Join-Path $ffDir "licenses")) {
+            Copy-Item (Join-Path $ffDir "licenses") (Join-Path $outDir "licenses") -Recurse -Force
+            Copy-Item (Join-Path $ffDir "FFMPEG-BUILD.txt") $outDir -Force -ErrorAction SilentlyContinue
+        }
         Write-Host "Bundled ffmpeg.exe from $ff"
         $bundled = $true
         break

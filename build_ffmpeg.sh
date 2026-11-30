@@ -31,14 +31,14 @@ tar -xf vendor/audio/ffmpeg-7.1.5.tar.xz -C "$work"
     --disable-ffplay --disable-ffprobe --disable-doc --disable-debug --disable-network \
     --disable-swscale --disable-postproc \
     --enable-protocol=file,pipe \
-    --enable-demuxer=mp3,ogg,wav,flac,aiff,mov,aac,s16le \
+    --enable-demuxer=mp3,ogg,wav,flac,aiff,mov,aac,pcm_s16le \
     --enable-decoder=mp3,mp3float,mp2,mp2float,vorbis,opus,flac,aac,alac \
     --enable-decoder=pcm_s16le,pcm_s16be,pcm_s24le,pcm_s24be,pcm_s32le,pcm_f32le,pcm_f64le,pcm_u8,pcm_alaw,pcm_mulaw \
     --enable-decoder=adpcm_ms,adpcm_ima_wav \
     --enable-parser=mpegaudio,vorbis,opus,flac,aac \
     --enable-encoder=libmp3lame,pcm_s16le \
-    --enable-muxer=mp3,wav,s16le,null \
-    --enable-filter=aresample,asetrate,atempo,adelay,aformat,anull,sine \
+    --enable-muxer=mp3,wav,pcm_s16le,null \
+    --enable-filter=aresample,asetrate,atempo,adelay,atrim,asetpts,aformat,anull,sine \
     --enable-indev=lavfi \
     --extra-cflags="-I$prefix/include" --extra-ldflags="-static -L$prefix/lib"
   make -j"$jobs" ffmpeg.exe
@@ -47,6 +47,9 @@ tar -xf vendor/audio/ffmpeg-7.1.5.tar.xz -C "$work"
   ./ffmpeg.exe "${q[@]}" -f lavfi -i sine=frequency=1000:duration=1 -c:a pcm_s16le "$work/smoke.wav"
   ./ffmpeg.exe "${q[@]}" -i "$work/smoke.wav" -filter:a "aresample=44100,asetrate=44100*1.25,aresample=44100" \
     -c:a libmp3lame -b:a 192k -ar 44100 -write_xing 1 -f mp3 "$work/pitch.mp3"
+  # v2: rate audio cut after the last note, and Marathon's per-song sections.
+  ./ffmpeg.exe "${q[@]}" -i "$work/smoke.wav" -filter:a "aresample=44100,atrim=end=0.5"     -c:a libmp3lame -b:a 192k -ar 44100 -write_xing 1 -f mp3 "$work/trim.mp3"
+  ./ffmpeg.exe "${q[@]}" -i "$work/smoke.wav" -map 0:a:0 -vn     -filter:a "aresample=44100,atrim=start_sample=4410:end_sample=22050,asetpts=PTS-STARTPTS"     -ac 2 -ar 44100 -c:a pcm_s16le -f wav "$work/section.wav"
   ./ffmpeg.exe "${q[@]}" -i "$work/pitch.mp3" -map 0:a:0 -vn -filter:a "atempo=2.0,atempo=1.1" \
     -ac 2 -ar 44100 -c:a pcm_s16le -f wav "$work/tempo.wav"
   ./ffmpeg.exe "${q[@]}" -i "$work/tempo.wav" -af "adelay=250:all=1" -c:a pcm_s16le "$work/pad.wav"
