@@ -65,11 +65,8 @@
                 <Grid ColumnDefinitions="Auto,Auto,*" Margin="0,1,0,0">
                   <TextBlock Grid.Column="0" Text="{Binding KeysLabel}" FontSize="10.5" Foreground="#38bdf8" FontWeight="SemiBold" Margin="0,0,6,0" />
                   <TextBlock Grid.Column="1" Text="{Binding BpmLabel, StringFormat='{}{0} BPM'}" FontSize="10.5" Foreground="#fde68a" Margin="0,0,6,0" />
-                  <TextBlock Grid.Column="2" FontSize="10.5" Foreground="#94a3b8" TextTrimming="CharacterEllipsis">
-                    <Run Text="{Binding Version}" />
-                    <Run Text=" · " />
-                    <Run Text="{Binding Creator}" />
-                  </TextBlock>
+                  <TextBlock Grid.Column="2" FontSize="10.5" Foreground="#94a3b8" TextTrimming="CharacterEllipsis"
+                             Text="{Binding DetailLine}" />
                 </Grid>
               </StackPanel>
             </DataTemplate>
@@ -291,7 +288,7 @@
                   CornerRadius="{StaticResource RadiusCard}" Padding="10,7">
             <StackPanel Spacing="4">
               <TextBlock Text="{Binding ProgressLabel}" Foreground="#94a3b8" FontSize="11.5" TextTrimming="CharacterEllipsis" />
-              <ProgressBar Minimum="0" Maximum="1" Value="{Binding ProgressValue}" Height="7" />
+              <ProgressBar Minimum="0" Maximum="1" Value="{Binding ProgressValue}" Height="7" IsVisible="{Binding IsBusy}" />
             </StackPanel>
           </Border>
 

@@ -45,6 +45,8 @@ public sealed class BeatmapInfo
     public string ArtistTitle => $"{Artist} - {Title}";
     public string KeysLabel => $"{Keys}K";
     public string BpmLabel => $"{Bpm}";
+    /// <summary>"Difficulty · mapper", leaving out parts the scan couldn't read (stored as "?" or empty).</summary>
+    public string DetailLine => string.Join(" · ", new[] { Version, Creator }.Where(s => !string.IsNullOrWhiteSpace(s) && s.Trim() != "?"));
 
     private string? _searchHaystack;
     public string SearchHaystack => _searchHaystack ??= $"{Artist} {Title} {Creator} {Version}".ToLowerInvariant();

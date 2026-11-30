@@ -20,14 +20,17 @@
                 Command="{Binding ScanSongsCommand}" />
       </Grid>
 
-      <Border CornerRadius="{StaticResource RadiusCard}" ClipToBounds="True" Height="74" Background="#111727">
+      <!-- Picture as the Background so it's painted inside the rounded corners (an Image child isn't clipped to them). -->
+      <Border CornerRadius="{StaticResource RadiusCard}" Height="74"
+              Background="{Binding CardBackground, Converter={StaticResource ImageFill}}">
         <Grid>
-          <Image Source="{Binding CardBackground}" Stretch="UniformToFill" />
-          <Border Background="#b8111727" />
+          <Border Background="#b8111727" CornerRadius="{StaticResource RadiusCard}" />
           <StackPanel Margin="10,6" VerticalAlignment="Center" Spacing="1">
             <TextBlock Text="{Binding CardTitle}" FontSize="12" FontWeight="Bold" Foreground="White" TextTrimming="CharacterEllipsis" />
-            <TextBlock Text="{Binding CardDifficulty}" FontSize="11" Foreground="#8eb6ff" TextTrimming="CharacterEllipsis" />
-            <TextBlock Text="{Binding CardMapper}" FontSize="10" Foreground="#a8b2c5" TextTrimming="CharacterEllipsis" />
+            <TextBlock FontSize="11" TextTrimming="CharacterEllipsis">
+              <Run Text="{Binding CardDifficulty}" Foreground="#8eb6ff" />
+              <Run Text="{Binding CardMapper}" Foreground="#a8b2c5" />
+            </TextBlock>
           </StackPanel>
         </Grid>
       </Border>
@@ -79,7 +82,7 @@
       <Button Classes="primary" Height="38" HorizontalAlignment="Stretch"
               HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
               Content="Create map" Command="{Binding CreateRatesCommand}" />
-      <ProgressBar Minimum="0" Maximum="1" Value="{Binding ProgressValue}" Height="7" />
+      <ProgressBar Minimum="0" Maximum="1" Value="{Binding ProgressValue}" Height="7" IsVisible="{Binding IsBusy}" />
     </StackPanel>
   </Grid>
 </Window>
