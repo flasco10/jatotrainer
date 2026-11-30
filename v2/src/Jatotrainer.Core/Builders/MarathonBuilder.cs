@@ -41,6 +41,7 @@ public sealed class MarathonBuildRequest
     public int Gap { get; init; } = 4;
     public int? PerRow { get; init; } = 4;
     public bool Trim { get; init; } = true;
+    public bool StopAtLastNote { get; init; }  // with Trim: no tail after the last note
 }
 
 public sealed record MarathonBuildResult(string DestinationFolder, List<int> SongOffsetsMs);
@@ -655,7 +656,7 @@ public static class MarathonBuilder
                     : doc.GetSection("HitObjects");
                 var (first, last) = ObjectSpan(scaledHits);
                 cutStart = Math.Max(0L, ((first - LeadMs) / 10L) * 10L);
-                cutEnd = last + TailMs;
+                cutEnd = last + (request.StopAtLastNote ? 0 : TailMs);
             }
 
             prepared.Add(new PreparedEntry

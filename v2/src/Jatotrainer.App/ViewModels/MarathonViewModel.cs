@@ -110,6 +110,8 @@ public sealed partial class MarathonViewModel : ObservableObject
     [ObservableProperty] private string _hpText = "5";
     [ObservableProperty] private string _selectedBitrateOption = "192 kbps";
     [ObservableProperty] private bool _trim = true;
+    [ObservableProperty] private bool _stopAtLastNote;
+    [ObservableProperty] private string _breakAllText = "";
     [ObservableProperty] private int _gap = 4;
     [ObservableProperty] private string _selectedPerRowOption = "4";
 
@@ -268,6 +270,24 @@ public sealed partial class MarathonViewModel : ObservableObject
     partial void OnHpTextChanged(string value) => SaveDraftNow();
     partial void OnSelectedBitrateOptionChanged(string value) => SaveDraftNow();
     partial void OnTrimChanged(bool value) => SaveDraftNow();
+    partial void OnStopAtLastNoteChanged(bool value) => SaveDraftNow();
+
+    // One break length for every song instead of typing it into each card.
+    [RelayCommand]
+    private void ApplyBreakToAll()
+    {
+        var text = (BreakAllText ?? "").Trim().Replace(',', '.');
+        if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds) ||
+            !double.IsFinite(seconds) || seconds < 0 || seconds > 600)
+        {
+            StatusText = "Break for all songs must be a number of seconds from 0 to 600.";
+            return;
+        }
+        var value = seconds.ToString("G", CultureInfo.InvariantCulture);
+        foreach (var e in Entries)
+            e.BreakAfterText = value;
+        StatusText = $"Set a {value}s break after all {Entries.Count} songs.";
+    }
 
     partial void OnGapChanged(int value)
     {
@@ -588,6 +608,7 @@ public sealed partial class MarathonViewModel : ObservableObject
             if (BitrateOptions.Contains(brStr))
                 SelectedBitrateOption = brStr;
             Trim = d.Trim;
+            StopAtLastNote = d.StopAtLastNote;
             Gap = d.Gap;
             SelectedPerRowOption = d.PerRow is int pr ? pr.ToString(CultureInfo.InvariantCulture) : "One row";
 
@@ -671,6 +692,7 @@ public sealed partial class MarathonViewModel : ObservableObject
             Hp = HpText,
             Bitrate = bitrate,
             Trim = Trim,
+            StopAtLastNote = StopAtLastNote,
             Gap = Gap,
             PerRow = perRow,
             Entries = Entries.Select(e => new MarathonDraftEntry
@@ -756,7 +778,8 @@ public sealed partial class MarathonViewModel : ObservableObject
                 Version = Version,
                 Gap = Gap,
                 PerRow = perRow,
-                Trim = Trim
+                Trim = Trim,
+                StopAtLastNote = StopAtLastNote
             };
 
             var progress = new Progress<(double Fraction, string Message)>(p =>
