@@ -1,0 +1,159 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Jatotrainer.App.ViewModels"
+             x:Class="Jatotrainer.App.Views.StepManiaView"
+             x:DataType="vm:StepManiaViewModel">
+  <Grid ColumnDefinitions="*,390">
+
+    <!-- Left: Source & Discovered Charts -->
+    <Border Grid.Column="0" Margin="0,0,12,0" Background="{StaticResource BgPanelBrush}"
+            BorderBrush="{StaticResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="{StaticResource RadiusPanel}" Padding="14">
+      <Grid RowDefinitions="Auto,Auto,Auto,*">
+
+        <!-- Direction Switch -->
+        <Grid Grid.Row="0" Margin="0,0,0,10" ColumnDefinitions="*,Auto">
+          <Border Grid.Column="0" HorizontalAlignment="Left" Background="#131a2a"
+                  BorderBrush="#23283a" BorderThickness="1" CornerRadius="{StaticResource RadiusPill}" Padding="3">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <Button Classes="tab" Classes.active="{Binding IsSmToOsu}" Content=".sm / .ssc  →  osu!mania (.osz)"
+                      Command="{Binding SetDirectionSmToOsuCommand}" />
+              <Button Classes="tab" Classes.active="{Binding IsOsuToSm}" Content="osu!mania (.osu)  →  StepMania (.ssc)"
+                      Command="{Binding SetDirectionOsuToSmCommand}" />
+            </StackPanel>
+          </Border>
+          <Button Grid.Column="1" Classes="primary" Content="Scan source" Command="{Binding ScanSourceCommand}" Padding="14,6" />
+        </Grid>
+
+        <!-- Source Picker -->
+        <Grid Grid.Row="1" Margin="0,0,0,8" ColumnDefinitions="*,Auto,Auto,Auto">
+          <TextBox Grid.Column="0" Watermark="Source folder or .sm / .ssc / .osu file…" Text="{Binding SourcePath}" Margin="0,0,6,0" />
+          <Button Grid.Column="1" Classes="subtle" Content="Folder…" Command="{Binding BrowseSourceFolderCommand}" Margin="0,0,4,0" />
+          <Button Grid.Column="2" Classes="subtle" Content="File…" Command="{Binding BrowseSourceFileCommand}" Margin="0,0,4,0" />
+          <Button Grid.Column="3" Classes="subtle" Content="Songs" Command="{Binding UseSongsAsSourceCommand}" IsVisible="{Binding IsOsuToSm}" />
+        </Grid>
+
+        <!-- Filter & Bulk Selection -->
+        <Grid Grid.Row="2" Margin="0,0,0,8" ColumnDefinitions="*,Auto,Auto">
+          <TextBox Grid.Column="0" Watermark="Filter charts by title, mapper, difficulty…" Text="{Binding FilterText}" Margin="0,0,8,0" />
+          <Button Grid.Column="1" Classes="subtle" Content="Select all" Command="{Binding SelectAllVisibleCommand}" Margin="0,0,4,0"
+                  IsEnabled="{Binding !!VisibleItems.Count}" />
+          <Button Grid.Column="2" Classes="subtle" Content="None" Command="{Binding SelectNoneCommand}"
+                  IsEnabled="{Binding !!VisibleItems.Count}" />
+        </Grid>
+
+        <!-- Catalog List + Empty State -->
+        <Grid Grid.Row="3">
+          <ListBox ItemsSource="{Binding VisibleItems}"
+                   Background="{StaticResource BgControlBrush}" CornerRadius="{StaticResource RadiusCard}" Padding="6">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:ConversionCatalogItem">
+                <Grid ColumnDefinitions="Auto,*" Margin="4,3">
+                  <CheckBox Grid.Column="0" IsChecked="{Binding IsSelected}" Margin="0,0,10,0" VerticalAlignment="Center" />
+                  <StackPanel Grid.Column="1" Spacing="1">
+                    <TextBlock Text="{Binding DisplayTitle}" FontWeight="SemiBold" FontSize="12.5" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding DisplayMeta}" FontSize="11" Foreground="#94a3b8" TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+
+          <Border Classes="section" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="360"
+                  Padding="22,18" IsVisible="{Binding IsCatalogEmpty}">
+            <StackPanel Spacing="8" HorizontalAlignment="Center">
+              <TextBlock Text="No charts loaded yet" FontSize="15" FontWeight="Bold" HorizontalAlignment="Center" />
+              <TextBlock Text="Pick a StepMania pack folder or chart file (.sm / .ssc) — or osu! Songs folder in osu! → StepMania mode — then click Scan source."
+                         FontSize="11.5" Foreground="#94a3b8" TextWrapping="Wrap" TextAlignment="Center" />
+            </StackPanel>
+          </Border>
+        </Grid>
+      </Grid>
+    </Border>
+
+    <!-- Right: Options, Warnings, Convert & Result -->
+    <Border Grid.Column="1" Background="{StaticResource BgPanelBrush}"
+            BorderBrush="{StaticResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="{StaticResource RadiusPanel}" Padding="14">
+      <Grid RowDefinitions="*,Auto">
+        <ScrollViewer Grid.Row="0">
+          <StackPanel Spacing="9" Margin="0,0,4,8">
+            <TextBlock Text="Conversion settings" FontSize="15" FontWeight="Bold" />
+
+            <StackPanel Spacing="3">
+              <TextBlock Text="Output folder" FontSize="11.5" Foreground="#94a3b8" />
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBox Grid.Column="0" Watermark="Output directory…" Text="{Binding OutputPath}" Margin="0,0,6,0" />
+                <Button Grid.Column="1" Classes="subtle" Content="Browse…" Command="{Binding BrowseOutputFolderCommand}" />
+              </Grid>
+            </StackPanel>
+
+            <Grid ColumnDefinitions="*,*">
+              <StackPanel Grid.Column="0" Margin="0,0,6,0" Spacing="3">
+                <TextBlock Text="Rate (e.g. 1, 1.15)" FontSize="11.5" Foreground="#94a3b8" />
+                <TextBox Text="{Binding RateText}" />
+              </StackPanel>
+              <CheckBox Grid.Column="1" Content="Change pitch" IsChecked="{Binding Pitch}"
+                        VerticalAlignment="Bottom" Margin="6,0,0,4" FontSize="12" />
+            </Grid>
+
+            <Grid ColumnDefinitions="*,*,*">
+              <StackPanel Grid.Column="0" Margin="0,0,6,0" Spacing="3">
+                <TextBlock Text="osu! OD" FontSize="11.5" Foreground="#94a3b8" />
+                <TextBox Text="{Binding OdText}" />
+              </StackPanel>
+              <StackPanel Grid.Column="1" Margin="3,0,3,0" Spacing="3">
+                <TextBlock Text="osu! HP" FontSize="11.5" Foreground="#94a3b8" />
+                <TextBox Text="{Binding HpText}" />
+              </StackPanel>
+              <StackPanel Grid.Column="2" Margin="6,0,0,0" Spacing="3">
+                <TextBlock Text="SM Meter" FontSize="11.5" Foreground="#94a3b8" />
+                <TextBox Text="{Binding MeterText}" />
+              </StackPanel>
+            </Grid>
+
+            <CheckBox Content="Strict sync (≤ 2.0 ms StepMania tick drift)" IsChecked="{Binding StrictSync}"
+                      IsVisible="{Binding IsOsuToSm}" FontSize="12" />
+            <CheckBox Content="Allow gameplay approximations (mines / rolls / lifts / hitsounds)"
+                      IsChecked="{Binding Approximate}" FontSize="12" />
+
+            <TextBlock Text="{Binding StatusText}" Foreground="#94a3b8" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0" />
+
+            <StackPanel Spacing="3" IsVisible="{Binding LogText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+              <TextBlock Text="Conversion warnings &amp; errors" FontSize="11.5" Foreground="#94a3b8" />
+              <TextBox IsReadOnly="True" AcceptsReturn="True" Height="150" TextWrapping="Wrap"
+                       Background="{StaticResource BgMainBrush}" Foreground="#cbd5e1" FontSize="11"
+                       Text="{Binding LogText}" />
+            </StackPanel>
+          </StackPanel>
+        </ScrollViewer>
+
+        <StackPanel Grid.Row="1" Spacing="8" Margin="0,6,0,0">
+          <Button Classes="primary" Height="42" HorizontalAlignment="Stretch"
+                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                  Content="{Binding ConvertButtonLabel}" Command="{Binding ConvertSelectedCommand}" />
+
+          <Border Background="{StaticResource BgMainBrush}" BorderBrush="#222c42" BorderThickness="1"
+                  CornerRadius="{StaticResource RadiusCard}" Padding="10,7">
+            <StackPanel Spacing="4">
+              <TextBlock Text="{Binding ProgressLabel}" Foreground="#94a3b8" FontSize="11.5" TextTrimming="CharacterEllipsis" />
+              <ProgressBar Minimum="0" Maximum="1" Value="{Binding ProgressValue}" Height="7" />
+            </StackPanel>
+          </Border>
+
+          <Border Background="#0d1f1a" BorderBrush="#1f5e45" BorderThickness="1"
+                  CornerRadius="{StaticResource RadiusCard}" Padding="10,8" IsVisible="{Binding ShowResultCard}">
+            <Grid ColumnDefinitions="*,Auto,Auto">
+              <StackPanel Grid.Column="0">
+                <TextBlock Text="{Binding ResultTitle}" Foreground="#ecfdf5" FontWeight="Bold" FontSize="12" />
+                <TextBlock Text="{Binding ResultSubtitle}" Foreground="#94a3b8" FontSize="11" TextTrimming="CharacterEllipsis" />
+              </StackPanel>
+              <Button Grid.Column="1" Content="Open ↗" Background="#1b4332" Foreground="White"
+                      CornerRadius="{StaticResource RadiusPill}" Padding="10,5" Margin="6,0,4,0"
+                      Command="{Binding OpenOutputFolderCommand}" />
+              <Button Grid.Column="2" Classes="tab" Content="×" Command="{Binding DismissResultCardCommand}" />
+            </Grid>
+          </Border>
+        </StackPanel>
+      </Grid>
+    </Border>
+  </Grid>
+</UserControl>

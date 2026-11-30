@@ -1,0 +1,416 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Jatotrainer.App.ViewModels"
+        xmlns:views="using:Jatotrainer.App.Views"
+        xmlns:models="using:Jatotrainer.Core.Models"
+        x:Class="Jatotrainer.App.Views.MainWindow"
+        x:DataType="vm:MainViewModel"
+        Title="jatotrainer"
+        Icon="avares://Jatotrainer.App/Assets/jatotrainer.ico"
+        Width="1240" Height="880"
+        MinWidth="1040" MinHeight="760">
+
+  <Window.Styles>
+    <Style Selector="Border.badge">
+      <Setter Property="Background" Value="#365eae" />
+      <Setter Property="BorderBrush" Value="#5d83d6" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="{StaticResource RadiusPill}" />
+      <Setter Property="Padding" Value="10,3" />
+    </Style>
+    <Style Selector="Border.badge.ln">
+      <Setter Property="Background" Value="#7c5ce6" />
+      <Setter Property="BorderBrush" Value="#9a80f5" />
+    </Style>
+    <Style Selector="Border.ratepill">
+      <Setter Property="Background" Value="#805b17" />
+      <Setter Property="BorderBrush" Value="#c9a24a" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="{StaticResource RadiusPill}" />
+      <Setter Property="MinWidth" Value="52" />
+      <Setter Property="Height" Value="26" />
+      <Setter Property="Padding" Value="10,2" />
+    </Style>
+  </Window.Styles>
+
+  <Grid RowDefinitions="Auto,*" Margin="16,14,16,14">
+    <!-- Persistent Header -->
+    <Border Grid.Row="0" Background="{StaticResource BgHeaderBrush}"
+            BorderBrush="{StaticResource BorderBrushSubtle}" BorderThickness="1"
+            CornerRadius="{StaticResource RadiusPanel}" Padding="16,10" Margin="0,0,0,10">
+      <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto">
+        <StackPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+          <Image Source="avares://Jatotrainer.App/Assets/logo.png" Width="36" Height="42" />
+          <TextBlock Text="jatotrainer" FontSize="19" FontWeight="Bold" VerticalAlignment="Center" />
+          <Border Background="#15243e" CornerRadius="{StaticResource RadiusPill}" Padding="10,4" VerticalAlignment="Center">
+            <TextBlock Text="{Binding VersionBadge}" Foreground="#8eb6ff" FontSize="11" />
+          </Border>
+        </StackPanel>
+
+        <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Spacing="8"
+                    VerticalAlignment="Center" IsVisible="{Binding IsRatesTab}">
+          <Button Classes="subtle" Content="{Binding SidebarToggleLabel}" Command="{Binding ToggleSidebarCommand}" />
+          <Button Classes="subtle" Content="Detect from osu!" Command="{Binding DetectFromOsuCommand}" />
+          <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="4,0">
+            <TextBlock Text="Follow osu!" FontSize="12" Foreground="#cbd5e1" VerticalAlignment="Center" />
+            <ToggleSwitch OnContent="" OffContent="" MinWidth="0" IsChecked="{Binding FollowOsu}" VerticalAlignment="Center" />
+          </StackPanel>
+          <Button Classes="subtle" Content="Compact" Command="{Binding EnterCompactCommand}" />
+        </StackPanel>
+
+        <Border Grid.Row="1" Grid.Column="0" HorizontalAlignment="Left" Margin="0,8,0,0"
+                Background="#131a2a" BorderBrush="#23283a" BorderThickness="1" CornerRadius="{StaticResource RadiusPill}" Padding="3">
+          <StackPanel Orientation="Horizontal" Spacing="3">
+            <Button Classes="tab" Classes.active="{Binding IsRatesTab}" Content="Rates"
+                    Command="{Binding SelectTabCommand}" CommandParameter="{x:Static vm:AppTab.Rates}" />
+            <Button Classes="tab" Classes.active="{Binding IsPackTab}" Content="Pack"
+                    Command="{Binding SelectTabCommand}" CommandParameter="{x:Static vm:AppTab.Pack}" />
+            <Button Classes="tab" Classes.active="{Binding IsMarathonTab}" Content="Marathon"
+                    Command="{Binding SelectTabCommand}" CommandParameter="{x:Static vm:AppTab.Marathon}" />
+            <Button Classes="tab" Classes.active="{Binding IsStepManiaTab}" Content="StepMania"
+                    Command="{Binding SelectTabCommand}" CommandParameter="{x:Static vm:AppTab.StepMania}" />
+          </StackPanel>
+        </Border>
+
+        <Border Grid.Row="1" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,8,0,0"
+                Background="#3b2611" BorderBrush="#7c4a03" BorderThickness="1" CornerRadius="{StaticResource RadiusPill}" Padding="10,4"
+                IsVisible="{Binding IsFfmpegMissing}">
+          <TextBlock Text="FFmpeg missing — install FFmpeg or build with build_ffmpeg.sh" Foreground="#f5a524" FontSize="11" />
+        </Border>
+      </Grid>
+    </Border>
+
+    <!-- TAB 1: RATES -->
+    <Grid Grid.Row="1" IsVisible="{Binding IsRatesTab}" ColumnDefinitions="Auto,*,Auto">
+      <!-- Left Sidebar: Library -->
+      <Border Grid.Column="0" Width="{Binding LibraryWidth}" Margin="0,0,12,0"
+              IsVisible="{Binding SidebarExpanded}"
+              Background="{StaticResource BgPanelBrush}"
+              BorderBrush="{StaticResource BorderBrushSubtle}" BorderThickness="1"
+              CornerRadius="{StaticResource RadiusPanel}" Padding="14">
+        <Grid RowDefinitions="Auto,Auto,Auto,*">
+          <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" Margin="0,0,0,8">
+            <TextBlock Grid.Column="0" Text="Chart library" FontSize="18" FontWeight="Bold" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Classes="subtle" Content="Browse…" Command="{Binding BrowseSongsCommand}" Margin="0,0,6,0" />
+            <Button Grid.Column="2" Classes="subtle" Content="Rescan" Command="{Binding ScanSongsCommand}" />
+          </Grid>
+
+          <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="0,0,0,6">
+            <TextBox Grid.Column="0" Watermark="Search maps…"
+                     Text="{Binding SearchText}" Margin="0,0,6,0" />
+            <ComboBox Grid.Column="1" Width="112" ItemsSource="{Binding KeyFilters}"
+                      SelectedItem="{Binding SelectedKeyFilter}" />
+          </Grid>
+
+          <TextBlock Grid.Row="2" Text="{Binding MapCountText}" Foreground="#8888a0" FontSize="12" Margin="2,0,0,6" />
+
+          <DockPanel Grid.Row="3">
+          <!-- Table-style header: click a column to sort, click again to reverse. Lined up with the row layout below. -->
+          <Border DockPanel.Dock="Top" Classes="colheadbar">
+            <Grid ColumnDefinitions="*,Auto,Auto" Margin="6,0,8,0">
+              <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="2">
+                <Button Classes="colhead" Command="{Binding SortByCommand}" CommandParameter="Title">
+  <StackPanel Orientation="Horizontal" Spacing="4"><TextBlock Text="Song" VerticalAlignment="Center" /><Path Width="8" Height="6" VerticalAlignment="Center" Stroke="#8eb6ff" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" Data="{Binding SelectedSortOption, Converter={StaticResource SortArrow}, ConverterParameter=Title}" /></StackPanel>
+</Button>
+                <Button Classes="colhead" Command="{Binding SortByCommand}" CommandParameter="Mapper">
+  <StackPanel Orientation="Horizontal" Spacing="4"><TextBlock Text="Mapper" VerticalAlignment="Center" /><Path Width="8" Height="6" VerticalAlignment="Center" Stroke="#8eb6ff" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" Data="{Binding SelectedSortOption, Converter={StaticResource SortArrow}, ConverterParameter=Mapper}" /></StackPanel>
+</Button>
+              </StackPanel>
+              <Button Grid.Column="1" Classes="colhead" MinWidth="52" Command="{Binding SortByCommand}" CommandParameter="Keys">
+  <StackPanel Orientation="Horizontal" Spacing="4"><TextBlock Text="Keys" VerticalAlignment="Center" /><Path Width="8" Height="6" VerticalAlignment="Center" Stroke="#8eb6ff" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" Data="{Binding SelectedSortOption, Converter={StaticResource SortArrow}, ConverterParameter=Keys}" /></StackPanel>
+</Button>
+              <Button Grid.Column="2" Classes="colhead" MinWidth="52" HorizontalContentAlignment="Right"
+                      Command="{Binding SortByCommand}" CommandParameter="BPM">
+  <StackPanel Orientation="Horizontal" Spacing="4"><TextBlock Text="BPM" VerticalAlignment="Center" /><Path Width="8" Height="6" VerticalAlignment="Center" Stroke="#8eb6ff" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" Data="{Binding SelectedSortOption, Converter={StaticResource SortArrow}, ConverterParameter=BPM}" /></StackPanel>
+</Button>
+            </Grid>
+          </Border>
+          <ListBox ItemsSource="{Binding VisibleMaps}" SelectedItem="{Binding SelectedMap}"
+                   Background="Transparent" BorderThickness="0">
+            <ListBox.ItemsPanel>
+              <ItemsPanelTemplate>
+                <VirtualizingStackPanel />
+              </ItemsPanelTemplate>
+            </ListBox.ItemsPanel>
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="models:BeatmapInfo">
+                <Grid ColumnDefinitions="*,Auto,Auto" RowDefinitions="Auto,Auto" Margin="2,3">
+                  <TextBlock Grid.Row="0" Grid.Column="0" Text="{Binding ArtistTitle}" FontWeight="SemiBold"
+                             TextTrimming="CharacterEllipsis" />
+                  <TextBlock Grid.Row="1" Grid.Column="0" FontSize="11" Foreground="#94a3b8"
+                             TextTrimming="CharacterEllipsis">
+                    <Run Text="{Binding Version}" />
+                    <Run Text=" · " />
+                    <Run Text="{Binding Creator}" />
+                  </TextBlock>
+                  <Border Grid.Row="0" Grid.RowSpan="2" Grid.Column="1" Background="#171c2c" CornerRadius="{StaticResource RadiusPill}"
+                          Padding="7,2" Margin="6,0" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding KeysLabel}" FontSize="11" Foreground="#8eb6ff" />
+                  </Border>
+                  <TextBlock Grid.Row="0" Grid.RowSpan="2" Grid.Column="2" Text="{Binding BpmLabel}"
+                             FontSize="12" Foreground="#cbd5e1" VerticalAlignment="Center" MinWidth="36" TextAlignment="Right" />
+                </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+          </DockPanel>
+        </Grid>
+      </Border>
+
+      <!-- Right Workspace -->
+      <Border Grid.Column="1" Background="{StaticResource BgPanelBrush}"
+              BorderBrush="{StaticResource BorderBrushSubtle}" BorderThickness="1"
+              CornerRadius="{StaticResource RadiusPanel}" Padding="8">
+        <Grid RowDefinitions="Auto,*,Auto">
+              <!-- Chart card: pinned above the scrolling settings. Fixed height: the background image must not size the
+                   card (a fill-cropped image with no height limit grows to its full aspect ratio and takes the whole panel).
+                   The rates row is always present (with a hint when empty) so nothing jumps when the first rate is picked. -->
+              <Border Grid.Row="0" Margin="10,8,14,6" Height="180" CornerRadius="{StaticResource RadiusCard}"
+                      Background="{Binding CardBackground, Converter={StaticResource ImageFill}}"
+                      BorderBrush="#2f3d5e" BorderThickness="1">
+                <!-- Picture is the Background (painted inside the rounded corners); the overlay is 13 = 14 minus the 1 px border. -->
+                <Grid>
+                  <Border CornerRadius="13">
+                    <Border.Background>
+                      <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
+                        <GradientStop Color="#EB0B0F1C" Offset="0" />
+                        <GradientStop Color="#B30B0F1C" Offset="0.6" />
+                        <GradientStop Color="#590B0F1C" Offset="1" />
+                      </LinearGradientBrush>
+                    </Border.Background>
+                  </Border>
+                  <Grid RowDefinitions="Auto,Auto,Auto,Auto" ColumnDefinitions="*,Auto" Margin="18,14,14,14">
+                    <TextBlock Grid.Row="0" Grid.Column="0" Text="{Binding CardTitle}" FontSize="20" FontWeight="Bold"
+                               Foreground="White" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    <Button Grid.Row="0" Grid.Column="1" Classes="subtle" Content="{Binding PreviewToggleLabel}"
+                            Command="{Binding ToggleInlinePreviewCommand}" Padding="12,4" FontSize="12" Margin="12,0,0,0"
+                            VerticalAlignment="Center"
+                            IsEnabled="{Binding SelectedMap, Converter={x:Static ObjectConverters.IsNotNull}}"
+                            ToolTip.Tip="Play this chart with your rate and LN settings" />
+                    <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Margin="0,2,0,0" FontSize="13" TextTrimming="CharacterEllipsis">
+                      <Run Text="{Binding CardDifficulty}" FontWeight="SemiBold" Foreground="#eef2ff" />
+                      <Run Text="{Binding CardMapper}" Foreground="#a8b2c5" />
+                    </TextBlock>
+                    <ItemsControl Grid.Row="2" Grid.ColumnSpan="2" ItemsSource="{Binding CardBadges}" Margin="0,10,0,0">
+                      <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                          <WrapPanel Orientation="Horizontal" />
+                        </ItemsPanelTemplate>
+                      </ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:BadgeItem">
+                          <Border Classes="badge" Classes.ln="{Binding IsLnBadge}" Margin="0,0,6,6">
+                            <TextBlock Text="{Binding Text}" Foreground="White" FontWeight="SemiBold" FontSize="11.5" />
+                          </Border>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Grid Grid.Row="3" Grid.ColumnSpan="2" ColumnDefinitions="Auto,*" Margin="0,4,0,0">
+                      <TextBlock Grid.Column="0" Text="Rates" FontSize="11.5" Foreground="#a8b2c5"
+                                 VerticalAlignment="Center" Margin="0,0,10,6" />
+                      <TextBlock Grid.Column="1" Text="No rates picked yet" FontSize="11.5" Foreground="#94a3b8"
+                                 VerticalAlignment="Center" Margin="0,0,0,6"
+                                 IsVisible="{Binding !CardRateBadges.Count}" />
+                      <ItemsControl Grid.Column="1" ItemsSource="{Binding CardRateBadges}">
+                        <ItemsControl.ItemsPanel>
+                          <ItemsPanelTemplate>
+                            <WrapPanel Orientation="Horizontal" />
+                          </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="x:String">
+                            <Border Classes="ratepill" Margin="0,0,6,6">
+                              <TextBlock Text="{Binding}" Foreground="White" FontWeight="SemiBold" FontSize="12"
+                                         HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </Grid>
+                  </Grid>
+                </Grid>
+              </Border>
+
+          <!-- Spacing goes on the content, not the ScrollViewer: ScrollViewer padding isn't counted in the scroll height,
+               so the last lines (status text) were cut off and unreachable. -->
+          <ScrollViewer Grid.Row="1">
+            <StackPanel Spacing="10" Margin="10,4,14,16">
+              <!-- Section 1: Rates -->
+              <Border Classes="section">
+                <StackPanel Spacing="8">
+                  <Grid ColumnDefinitions="*,Auto,Auto,Auto">
+                    <TextBlock Grid.Column="0" Text="RATES" FontSize="11" FontWeight="Bold" Foreground="#94a3b8" VerticalAlignment="Center" />
+                    <Button Grid.Column="1" Classes="tab" Content="Select all" Command="{Binding SelectAllRatesCommand}" Padding="10,3" FontSize="11.5" />
+                    <Button Grid.Column="2" Classes="tab" Content="Clear" Command="{Binding ClearRatesCommand}" Padding="10,3" FontSize="11.5" />
+                    <Button Grid.Column="3" Classes="tab" Content="{Binding RatesTextToggleLabel}" Command="{Binding ToggleRatesTextCommand}" Padding="10,3" FontSize="11.5" />
+                  </Grid>
+
+                  <ItemsControl ItemsSource="{Binding QuickChips}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <WrapPanel Orientation="Horizontal" />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:RateChipItem">
+                        <Button Classes="chip" Classes.selected="{Binding IsSelected}"
+                                Content="{Binding RateText}" Command="{Binding ToggleCommand}" Margin="0,0,6,6" />
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+
+                  <Grid ColumnDefinitions="*,Auto,Auto" RowDefinitions="Auto,Auto,Auto">
+                    <Slider Grid.Row="0" Grid.Column="0" Minimum="0.5" Maximum="2.0" TickFrequency="0.01"
+                            IsSnapToTickEnabled="True" Value="{Binding RateSliderValue}" VerticalAlignment="Center" />
+                    <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding RateSliderLabel}" FontWeight="Bold"
+                               MinWidth="115" TextAlignment="Right" VerticalAlignment="Center" Margin="8,0" />
+                    <Button Grid.Row="0" Grid.Column="2" Classes="subtle" Content="+ Add" Command="{Binding AddSliderRateCommand}" Padding="10,4" />
+                    <TextBox Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="3" Margin="0,6,0,0"
+                             Watermark="e.g. 1.1, 1.25, 1.35" Text="{Binding RatesText}" IsVisible="{Binding ShowRatesText}" />
+                    <TextBlock Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="3" Text="{Binding RatesWarning}"
+                               Foreground="#f5a524" FontSize="11" TextWrapping="Wrap" />
+                  </Grid>
+                </StackPanel>
+              </Border>
+
+              <!-- Section 2: Difficulty & Audio -->
+              <Border Classes="section">
+                <StackPanel Spacing="8">
+                  <TextBlock Text="DIFFICULTY &amp; AUDIO" FontSize="11" FontWeight="Bold" Foreground="#94a3b8" />
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBox Grid.Column="0" Text="{Binding FormatText}" Margin="0,0,8,0" />
+                    <Button Grid.Column="1" x:Name="PresetButton" Classes="subtle" Content="Presets ▾" Padding="12,5">
+                      <Button.Flyout>
+                        <Flyout Placement="BottomEdgeAlignedRight">
+                          <ListBox Classes="menu" ItemsSource="{Binding FormatOptions}"
+                                   SelectionChanged="PresetBox_SelectionChanged" />
+                        </Flyout>
+                      </Button.Flyout>
+                    </Button>
+                  </Grid>
+                  <TextBlock Text="{Binding PreviewText}" Foreground="{StaticResource AccentBrush}" FontSize="12" TextWrapping="Wrap" />
+                  <TextBlock Text="Placeholders: {diff} {rate} {bpm} {bpm_orig} {od} {pct} {ln}" Foreground="#94a3b8" FontSize="11" />
+
+                  <Grid ColumnDefinitions="*,*">
+                    <StackPanel Grid.Column="0" Spacing="5" Margin="0,2,8,0">
+                      <CheckBox Content="Change pitch (nightcore / DT)" IsChecked="{Binding PitchEnabled}" FontSize="12" />
+                      <CheckBox Content="Scale OD like DT/HT" IsChecked="{Binding ScaleOdEnabled}" FontSize="12" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Spacing="6" Margin="8,2,0,0">
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <CheckBox Content="Fixed OD" IsChecked="{Binding FixedOdEnabled}" FontSize="12" VerticalAlignment="Center" />
+                        <TextBox Width="64" Text="{Binding FixedOdText}" Padding="6,4" />
+                      </StackPanel>
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <CheckBox Content="Fixed HP" IsChecked="{Binding FixedHpEnabled}" FontSize="12" VerticalAlignment="Center" />
+                        <TextBox Width="64" Text="{Binding FixedHpText}" Padding="6,4" />
+                      </StackPanel>
+                    </StackPanel>
+                  </Grid>
+                  <StackPanel Orientation="Horizontal" Spacing="10">
+                    <TextBlock Text="Bitrate" FontSize="12" Foreground="#cbd5e1" VerticalAlignment="Center" />
+                    <ListBox Classes="segmented" ItemsSource="{Binding BitrateOptions}" SelectedItem="{Binding SelectedBitrateOption}" />
+                  </StackPanel>
+                  <TextBlock Text="{Binding BitrateWarning}" Foreground="#f5a524" FontSize="11" TextWrapping="Wrap"
+                             IsVisible="{Binding BitrateWarning, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                </StackPanel>
+              </Border>
+
+              <!-- Section 3: Long Notes -->
+              <Border Classes="section">
+                <StackPanel Spacing="7">
+                  <TextBlock Text="LONG NOTES (LN)" FontSize="11" FontWeight="Bold" Foreground="#94a3b8" />
+                  <ListBox Classes="segmented" ItemsSource="{Binding LnModeOptions}" SelectedItem="{Binding SelectedLnModeOption}" />
+                  <StackPanel Orientation="Horizontal" Spacing="10" IsVisible="{Binding IsLnActive}">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <ComboBox Width="135" ItemsSource="{Binding LnDensityOptions}" SelectedItem="{Binding SelectedLnDensityOption}"
+                                IsVisible="{Binding IsLnToNotes}" />
+                      <ComboBox Width="135" ItemsSource="{Binding LnGapOptions}" SelectedItem="{Binding SelectedLnGapOption}"
+                                IsVisible="{Binding IsNotesToLn}" />
+                      <Button Classes="chip" Classes.selected="{Binding Is1xSelected}" Width="80"
+                              Content="1× speed" Command="{Binding Toggle1xSpeedCommand}" />
+                    </StackPanel>
+                  </StackPanel>
+                  <TextBlock Text="{Binding LnHintText}" Foreground="#8992a6" FontSize="11" TextWrapping="Wrap"
+                             IsVisible="{Binding IsLnActive}" />
+                </StackPanel>
+              </Border>
+
+              <!-- Logs & Status -->
+              <StackPanel Spacing="4">
+                <Button Classes="tab" Content="{Binding LogsToggleLabel}" Command="{Binding ToggleLogsCommand}"
+                        HorizontalAlignment="Left" Padding="8,4" />
+                <TextBox IsReadOnly="True" AcceptsReturn="True" Height="100" TextWrapping="Wrap"
+                         Background="{StaticResource BgMainBrush}" Foreground="#cbd5e1" FontSize="11"
+                         Text="{Binding LogText}" IsVisible="{Binding LogsExpanded}" />
+                <TextBlock Text="{Binding StatusText}" Foreground="#94a3b8" FontSize="11.5" TextWrapping="Wrap" />
+              </StackPanel>
+            </StackPanel>
+          </ScrollViewer>
+
+          <!-- Docked Bottom Action Area -->
+          <StackPanel Grid.Row="2" Spacing="8" Margin="12,8,12,8">
+            <Button Classes="primary" Height="44" HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                    Content="{Binding CreateButtonLabel}" Command="{Binding CreateRatesCommand}" />
+
+            <Border Background="{StaticResource BgMainBrush}" BorderBrush="#222c42" BorderThickness="1"
+                    CornerRadius="{StaticResource RadiusCard}" Padding="12,8">
+              <StackPanel Spacing="6">
+                <TextBlock Text="{Binding ProgressLabel}" Foreground="#94a3b8" FontSize="12" />
+                <ProgressBar Minimum="0" Maximum="1" Value="{Binding ProgressValue}" Height="8" />
+              </StackPanel>
+            </Border>
+
+            <Border Background="#0d1f1a" BorderBrush="#1f5e45" BorderThickness="1"
+                    CornerRadius="{StaticResource RadiusCard}" Padding="12,8" IsVisible="{Binding ShowResultCard}">
+              <Grid ColumnDefinitions="*,Auto,Auto">
+                <StackPanel Grid.Column="0">
+                  <TextBlock Text="{Binding ResultTitle}" Foreground="#ecfdf5" FontWeight="Bold" FontSize="12" />
+                  <TextBlock Text="{Binding ResultSubtitle}" Foreground="#94a3b8" FontSize="11" />
+                </StackPanel>
+                <Button Grid.Column="1" Content="Open folder ↗" Background="#1b4332" Foreground="White"
+                        CornerRadius="{StaticResource RadiusPill}" Padding="12,6" Margin="8,0,4,0"
+                        Command="{Binding OpenOutputFolderCommand}" />
+                <Button Grid.Column="2" Classes="tab" Content="×" Command="{Binding DismissResultCardCommand}" />
+              </Grid>
+            </Border>
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <!-- Preview column: toggled from the chart card; full height, so it stays in view while the settings scroll. -->
+      <Border Grid.Column="2" Width="430" Margin="12,0,0,0" IsVisible="{Binding IsInlinePreviewOpen}"
+              Background="{StaticResource BgPanelBrush}" BorderBrush="{StaticResource BorderBrushSubtle}" BorderThickness="1"
+              CornerRadius="{StaticResource RadiusPanel}" Padding="10">
+        <DockPanel>
+          <StackPanel DockPanel.Dock="Top" Margin="2,0,0,8">
+            <StackPanel Spacing="4">
+              <TextBlock Text="Preview rate" FontSize="11" Foreground="#94a3b8" />
+              <ListBox Classes="segmented" ItemsSource="{Binding PreviewRateOptions}" SelectedItem="{Binding SelectedPreviewRate}">
+                <ListBox.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <WrapPanel />
+                  </ItemsPanelTemplate>
+                </ListBox.ItemsPanel>
+              </ListBox>
+            </StackPanel>
+          </StackPanel>
+          <views:PreviewView DataContext="{Binding Preview}" />
+        </DockPanel>
+      </Border>
+    </Grid>
+
+    <Grid Grid.Row="1" IsVisible="{Binding IsPackTab}">
+      <views:PackView DataContext="{Binding Pack}" />
+    </Grid>
+
+    <Grid Grid.Row="1" IsVisible="{Binding IsMarathonTab}">
+      <views:MarathonView DataContext="{Binding Marathon}" />
+    </Grid>
+
+    <Grid Grid.Row="1" IsVisible="{Binding IsStepManiaTab}">
+      <views:StepManiaView DataContext="{Binding StepMania}" />
+    </Grid>
+  </Grid>
+</Window>

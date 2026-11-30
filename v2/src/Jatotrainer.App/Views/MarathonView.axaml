@@ -1,0 +1,315 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Jatotrainer.App.ViewModels"
+             xmlns:models="using:Jatotrainer.Core.Models"
+             xmlns:controls="using:Jatotrainer.App.Controls"
+             x:Class="Jatotrainer.App.Views.MarathonView"
+             x:DataType="vm:MarathonViewModel">
+  <Grid ColumnDefinitions="295,*,360">
+
+    <!-- Left: Library Picker -->
+    <Border Grid.Column="0" Margin="0,0,10,0" Background="{StaticResource BgPanelBrush}"
+            BorderBrush="{StaticResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="{StaticResource RadiusPanel}" Padding="12">
+      <Grid RowDefinitions="Auto,Auto,*,Auto">
+        <StackPanel Grid.Row="0" Margin="0,0,0,8" Spacing="6">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Grid.Column="0" Text="Add songs to marathon" FontSize="14" FontWeight="Bold" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Classes="tab" Content="Match keys" FontSize="11" Padding="8,3"
+                    IsVisible="{Binding HasEntries}" Command="{Binding MatchQueueKeyCountCommand}" />
+          </Grid>
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBox Grid.Column="0" Margin="0,0,6,0" Watermark="Search maps…" Text="{Binding LibrarySearchText}" />
+            <ComboBox Grid.Column="1" Width="112" ItemsSource="{Binding KeyFilters}" SelectedItem="{Binding SelectedKeyFilter}" />
+          </Grid>
+        </StackPanel>
+
+        <Button Grid.Row="1" Margin="0,0,0,8" Classes="subtle"
+                Content="+ Add current chart"
+                ToolTip.Tip="{Binding GlobalSelectedTooltip}"
+                Command="{Binding AddCurrentSelectionCommand}"
+                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+
+        <DockPanel Grid.Row="2">
+        <!-- Table-style header: click a column to sort, click again to reverse. -->
+        <Border DockPanel.Dock="Top" Classes="colheadbar">
+          <StackPanel Orientation="Horizontal" Spacing="2" Margin="4,0,0,0">
+            <Button Classes="colhead" Command="{Binding SortByCommand}" CommandParameter="Title">
+  <StackPanel Orientation="Horizontal" Spacing="4"><TextBlock Text="Song" VerticalAlignment="Center" /><Path Width="8" Height="6" VerticalAlignment="Center" Stroke="#8eb6ff" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" Data="{Binding SelectedSortOption, Converter={StaticResource SortArrow}, ConverterParameter=Title}" /></StackPanel>
+</Button>
+            <Button Classes="colhead" Command="{Binding SortByCommand}" CommandParameter="Mapper">
+  <StackPanel Orientation="Horizontal" Spacing="4"><TextBlock Text="Mapper" VerticalAlignment="Center" /><Path Width="8" Height="6" VerticalAlignment="Center" Stroke="#8eb6ff" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" Data="{Binding SelectedSortOption, Converter={StaticResource SortArrow}, ConverterParameter=Mapper}" /></StackPanel>
+</Button>
+            <Button Classes="colhead" Command="{Binding SortByCommand}" CommandParameter="Keys">
+  <StackPanel Orientation="Horizontal" Spacing="4"><TextBlock Text="Keys" VerticalAlignment="Center" /><Path Width="8" Height="6" VerticalAlignment="Center" Stroke="#8eb6ff" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" Data="{Binding SelectedSortOption, Converter={StaticResource SortArrow}, ConverterParameter=Keys}" /></StackPanel>
+</Button>
+            <Button Classes="colhead" Command="{Binding SortByCommand}" CommandParameter="BPM">
+  <StackPanel Orientation="Horizontal" Spacing="4"><TextBlock Text="BPM" VerticalAlignment="Center" /><Path Width="8" Height="6" VerticalAlignment="Center" Stroke="#8eb6ff" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" Data="{Binding SelectedSortOption, Converter={StaticResource SortArrow}, ConverterParameter=BPM}" /></StackPanel>
+</Button>
+          </StackPanel>
+        </Border>
+        <ListBox x:Name="LibraryList"
+                 ItemsSource="{Binding FilteredLibrary}"
+                 SelectedItem="{Binding SelectedLibraryMap}"
+                 Background="{StaticResource BgControlBrush}"
+                 CornerRadius="{StaticResource RadiusCard}" Padding="4"
+                 DoubleTapped="LibraryList_DoubleTapped">
+          <ListBox.ItemsPanel>
+            <ItemsPanelTemplate>
+              <VirtualizingStackPanel />
+            </ItemsPanelTemplate>
+          </ListBox.ItemsPanel>
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="models:BeatmapInfo">
+              <StackPanel Margin="4,3" Spacing="1">
+                <TextBlock Text="{Binding ArtistTitle}" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis" />
+                <Grid ColumnDefinitions="Auto,Auto,*" Margin="0,1,0,0">
+                  <TextBlock Grid.Column="0" Text="{Binding KeysLabel}" FontSize="10.5" Foreground="#38bdf8" FontWeight="SemiBold" Margin="0,0,6,0" />
+                  <TextBlock Grid.Column="1" Text="{Binding BpmLabel, StringFormat='{}{0} BPM'}" FontSize="10.5" Foreground="#fde68a" Margin="0,0,6,0" />
+                  <TextBlock Grid.Column="2" FontSize="10.5" Foreground="#94a3b8" TextTrimming="CharacterEllipsis">
+                    <Run Text="{Binding Version}" />
+                    <Run Text=" · " />
+                    <Run Text="{Binding Creator}" />
+                  </TextBlock>
+                </Grid>
+              </StackPanel>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+        </DockPanel>
+
+        <Button Grid.Row="3" Margin="0,8,0,0" Classes="subtle" Content="+ Add highlighted map"
+                Command="{Binding AddHighlightedMapCommand}"
+                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+      </Grid>
+    </Border>
+
+    <!-- Center: Live 16:9 Collage Preview + Song Queue -->
+    <Grid Grid.Column="1" Margin="0,0,10,0" RowDefinitions="Auto,*">
+
+      <!-- Collage Editor Card -->
+      <Border Grid.Row="0" Margin="0,0,0,10" Background="{StaticResource BgPanelBrush}"
+              BorderBrush="{StaticResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="{StaticResource RadiusPanel}" Padding="10">
+        <StackPanel Spacing="8">
+          <Border CornerRadius="{StaticResource RadiusCard}" ClipToBounds="True" Background="#0b101b">
+            <controls:AspectRatioDecorator Ratio="1.7777778" MaxHeight="265">
+              <controls:CollagePreviewControl x:Name="CollagePreview"
+                                              TilePaths="{Binding CollagePaths}"
+                                              Rects="{Binding CollageRects}"
+                                              Focuses="{Binding CollageFocuses}"
+                                              TileLabels="{Binding CollageLabels}"
+                                              SelectedIndex="{Binding SelectedTileIndex}" />
+            </controls:AspectRatioDecorator>
+          </Border>
+
+          <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" IsVisible="{Binding HasSelectedTile}">
+            <TextBlock Grid.Column="0" Margin="2,0,8,0" Text="{Binding SelectedTileZoomLabel}" FontSize="11.5"
+                       FontWeight="SemiBold" Foreground="#fde68a" VerticalAlignment="Center" />
+            <Slider Grid.Column="1" Minimum="1" Maximum="3" Value="{Binding SelectedTileZoom}" VerticalAlignment="Center" />
+            <Button Grid.Column="2" Classes="subtle" Content="Change BG"
+                    Command="{Binding BrowseSelectedTileBackgroundCommand}"
+                    Margin="8,0,6,0" Padding="10,4" FontSize="11.5" />
+            <Button Grid.Column="3" Classes="subtle" Content="Reset"
+                    Command="{Binding ResetSelectedTileBackgroundCommand}"
+                    Padding="10,4" FontSize="11.5" />
+            <TextBlock Grid.Column="4" Margin="8,0,2,0" Text="Drag tile to pan" FontSize="11"
+                       Foreground="#94a3b8" VerticalAlignment="Center" />
+          </Grid>
+
+          <TextBlock Text="Click or drag any tile above to pan &amp; zoom its crop"
+                     FontSize="11.5" Foreground="#94a3b8" HorizontalAlignment="Center"
+                     IsVisible="{Binding HasNoSelectedTile}" />
+        </StackPanel>
+      </Border>
+
+      <!-- Song Order & Per-Song Timing -->
+      <Border Grid.Row="1" Background="{StaticResource BgPanelBrush}"
+              BorderBrush="{StaticResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="{StaticResource RadiusPanel}" Padding="12">
+        <Grid RowDefinitions="Auto,Auto,Auto,*">
+          <Grid Grid.Row="0" Margin="0,0,0,6" ColumnDefinitions="*,Auto">
+            <TextBlock Grid.Column="0" Text="Song sequence (click card or collage tile to edit)" FontSize="13.5" FontWeight="Bold" />
+            <Button Grid.Column="1" Classes="subtle" Content="Clear" Command="{Binding ClearQueueCommand}"
+                    IsVisible="{Binding HasEntries}" Padding="10,4" />
+          </Grid>
+
+          <TextBlock Grid.Row="1" Margin="0,0,0,6" Text="{Binding KeyMismatchWarning}"
+                     Foreground="#f87171" FontSize="11.5" FontWeight="SemiBold"
+                     IsVisible="{Binding KeyMismatchWarning, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+
+          <Border Grid.Row="2" Margin="0,0,0,8" Background="#1c1917" BorderBrush="#92400e" BorderThickness="1"
+                  CornerRadius="{StaticResource RadiusCard}" Padding="10,7" IsVisible="{Binding HasPendingDraft}">
+            <Grid ColumnDefinitions="*,Auto,Auto">
+              <TextBlock Grid.Column="0" Text="{Binding PendingDraftSummary}" VerticalAlignment="Center"
+                         FontSize="12" Foreground="#fde68a" TextTrimming="CharacterEllipsis" />
+              <Button Grid.Column="1" Classes="primary" Content="Resume" Command="{Binding ResumeDraftCommand}"
+                      Margin="8,0,6,0" Padding="12,4" />
+              <Button Grid.Column="2" Classes="subtle" Content="Discard" Command="{Binding DiscardDraftCommand}" Padding="10,4" />
+            </Grid>
+          </Border>
+
+          <Grid Grid.Row="3">
+            <!-- Empty State Guide -->
+            <Border Classes="section" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="380"
+                    Padding="20,16" IsVisible="{Binding IsQueueEmpty}">
+              <StackPanel Spacing="8" HorizontalAlignment="Center">
+                <TextBlock Text="No songs in this marathon yet" FontSize="15" FontWeight="Bold" HorizontalAlignment="Center" />
+                <TextBlock Text="Add 2 or more maps with the same key count to stitch them into one continuous marathon."
+                           FontSize="11.5" Foreground="#94a3b8" TextWrapping="Wrap" TextAlignment="Center" />
+                <Button Classes="primary" Content="+ Add current chart" ToolTip.Tip="{Binding GlobalSelectedTooltip}"
+                        Command="{Binding AddCurrentSelectionCommand}" Padding="14,7" HorizontalAlignment="Center" />
+              </StackPanel>
+            </Border>
+
+            <ScrollViewer IsVisible="{Binding HasEntries}">
+              <ItemsControl ItemsSource="{Binding Entries}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:MarathonEntryItem">
+                    <Border Margin="0,0,0,7" Classes="queuecard" Classes.selected="{Binding IsSelected}" Padding="9,7">
+                      <StackPanel Spacing="5">
+                        <Grid ColumnDefinitions="*,Auto,Auto,Auto">
+                          <Button Grid.Column="0" Classes="tab" Command="{Binding SelectCommand}"
+                                  HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="2,0">
+                            <StackPanel>
+                              <TextBlock Text="{Binding HeaderLine}" FontWeight="Bold" FontSize="12" TextTrimming="CharacterEllipsis" />
+                              <TextBlock Text="{Binding MetaLine}" FontSize="10.5" Foreground="#94a3b8" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                          </Button>
+                          <Button Grid.Column="1" Classes="subtle" Content="↑" Command="{Binding MoveUpCommand}" Padding="8,2" Margin="4,0,4,0" />
+                          <Button Grid.Column="2" Classes="subtle" Content="↓" Command="{Binding MoveDownCommand}" Padding="8,2" Margin="0,0,4,0" />
+                          <Button Grid.Column="3" Classes="subtle" Content="✕" Command="{Binding RemoveCommand}" Padding="8,2" />
+                        </Grid>
+
+                        <Grid ColumnDefinitions="64,74,72,80,Auto">
+                          <StackPanel Grid.Column="0" Margin="0,0,6,0" Spacing="2">
+                            <TextBlock Text="Rate" FontSize="11" Foreground="#94a3b8" />
+                            <TextBox Text="{Binding RateText}" FontSize="11.5" Padding="6,3" />
+                          </StackPanel>
+                          <StackPanel Grid.Column="1" Margin="0,0,6,0" Spacing="2">
+                            <TextBlock Text="Break (s)" FontSize="11" Foreground="#94a3b8" />
+                            <TextBox Text="{Binding BreakAfterText}" FontSize="11.5" Padding="6,3" />
+                          </StackPanel>
+                          <StackPanel Grid.Column="2" Margin="0,0,6,0" Spacing="2">
+                            <TextBlock Text="Weight" FontSize="11" Foreground="#94a3b8" />
+                            <TextBox Text="{Binding WeightText}" FontSize="11.5" Padding="6,3" />
+                          </StackPanel>
+                          <StackPanel Grid.Column="3" Margin="0,0,8,0" Spacing="2">
+                            <TextBlock Text="Row" FontSize="11" Foreground="#94a3b8" />
+                            <ComboBox SelectedItem="{Binding SelectedRowOption}" Padding="8,2,4,2" MinHeight="30" FontSize="11">
+                              <x:String>Auto</x:String>
+                              <x:String>1</x:String>
+                              <x:String>2</x:String>
+                              <x:String>3</x:String>
+                              <x:String>4</x:String>
+                            </ComboBox>
+                          </StackPanel>
+                          <CheckBox Grid.Column="4" Content="Change pitch" IsChecked="{Binding Pitch}" FontSize="11.5"
+                                    VerticalAlignment="Bottom" Margin="0,0,0,2" />
+                        </Grid>
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+          </Grid>
+        </Grid>
+      </Border>
+    </Grid>
+
+    <!-- Right: Marathon Settings & Build -->
+    <Border Grid.Column="2" Background="{StaticResource BgPanelBrush}"
+            BorderBrush="{StaticResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="{StaticResource RadiusPanel}" Padding="14">
+      <Grid RowDefinitions="*,Auto">
+        <ScrollViewer Grid.Row="0">
+          <StackPanel Spacing="9" Margin="0,0,4,8">
+            <TextBlock Text="Marathon settings" FontSize="15" FontWeight="Bold" />
+
+            <StackPanel Spacing="3">
+              <TextBlock Text="Marathon name" FontSize="11.5" Foreground="#94a3b8" />
+              <TextBox Watermark="e.g. Chordjack Endurance Mix" Text="{Binding MarathonName}" />
+            </StackPanel>
+
+            <Grid ColumnDefinitions="*,*">
+              <StackPanel Grid.Column="0" Margin="0,0,6,0" Spacing="3">
+                <TextBlock Text="Creator" FontSize="11.5" Foreground="#94a3b8" />
+                <TextBox Watermark="Your osu! name" Text="{Binding Creator}" />
+              </StackPanel>
+              <StackPanel Grid.Column="1" Margin="6,0,0,0" Spacing="3">
+                <TextBlock Text="Difficulty name" FontSize="11.5" Foreground="#94a3b8" />
+                <TextBox Text="{Binding Version}" />
+              </StackPanel>
+            </Grid>
+
+            <Grid ColumnDefinitions="*,*">
+              <StackPanel Grid.Column="0" Margin="0,0,6,0" Spacing="3">
+                <TextBlock Text="OD" FontSize="11.5" Foreground="#94a3b8" />
+                <TextBox Text="{Binding OdText}" />
+              </StackPanel>
+              <StackPanel Grid.Column="1" Margin="6,0,0,0" Spacing="3">
+                <TextBlock Text="HP" FontSize="11.5" Foreground="#94a3b8" />
+                <TextBox Text="{Binding HpText}" />
+              </StackPanel>
+            </Grid>
+
+            <StackPanel Spacing="3">
+              <TextBlock Text="Audio bitrate" FontSize="11.5" Foreground="#94a3b8" />
+              <ListBox Classes="segmented" ItemsSource="{Binding BitrateOptions}" SelectedItem="{Binding SelectedBitrateOption}" />
+            </StackPanel>
+            <StackPanel Spacing="3">
+              <TextBlock Text="Tiles per row" FontSize="11.5" Foreground="#94a3b8" />
+              <ListBox Classes="segmented" ItemsSource="{Binding PerRowOptions}" SelectedItem="{Binding SelectedPerRowOption}" />
+            </StackPanel>
+
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <TextBlock Text="Tile gap" FontSize="11.5" Foreground="#94a3b8" VerticalAlignment="Center" />
+              <Slider Minimum="0" Maximum="16" TickFrequency="2" IsSnapToTickEnabled="True"
+                      Value="{Binding Gap}" Width="140" VerticalAlignment="Center" />
+              <TextBlock Text="{Binding Gap}" FontSize="11.5" Foreground="#cbd5e1" VerticalAlignment="Center" />
+            </StackPanel>
+
+            <CheckBox Content="Trim long intros &amp; outros (2s lead / 1s tail)" IsChecked="{Binding Trim}" FontSize="12" />
+
+            <!-- Marathon Output Summary Card -->
+            <Border Classes="summary" Margin="0,2,0,0">
+              <StackPanel Spacing="3">
+                <TextBlock Text="MARATHON SUMMARY" FontSize="10.5" FontWeight="Bold" Foreground="#94a3b8" />
+                <TextBlock Text="{Binding SummaryStatsLine}" FontSize="12" FontWeight="SemiBold" Foreground="#e2e8f0" />
+                <TextBlock Text="{Binding OutputFolderPreview}" FontSize="11" Foreground="#38bdf8" TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="1920×1080 JPEG collage · SV normalized" FontSize="10.5" Foreground="#94a3b8" />
+              </StackPanel>
+            </Border>
+
+            <TextBlock Text="{Binding StatusText}" Foreground="#94a3b8" FontSize="11.5" TextWrapping="Wrap" />
+          </StackPanel>
+        </ScrollViewer>
+
+        <StackPanel Grid.Row="1" Spacing="8" Margin="0,6,0,0">
+          <Button Classes="primary" Height="42" HorizontalAlignment="Stretch"
+                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                  Content="{Binding BuildButtonLabel}" Command="{Binding BuildMarathonCommand}" />
+
+          <Border Background="{StaticResource BgMainBrush}" BorderBrush="#222c42" BorderThickness="1"
+                  CornerRadius="{StaticResource RadiusCard}" Padding="10,7">
+            <StackPanel Spacing="4">
+              <TextBlock Text="{Binding ProgressLabel}" Foreground="#94a3b8" FontSize="11.5" TextTrimming="CharacterEllipsis" />
+              <ProgressBar Minimum="0" Maximum="1" Value="{Binding ProgressValue}" Height="7" />
+            </StackPanel>
+          </Border>
+
+          <Border Background="#0d1f1a" BorderBrush="#1f5e45" BorderThickness="1"
+                  CornerRadius="{StaticResource RadiusCard}" Padding="10,8" IsVisible="{Binding ShowResultCard}">
+            <Grid ColumnDefinitions="*,Auto,Auto">
+              <StackPanel Grid.Column="0">
+                <TextBlock Text="{Binding ResultTitle}" Foreground="#ecfdf5" FontWeight="Bold" FontSize="12" />
+                <TextBlock Text="{Binding ResultSubtitle}" Foreground="#94a3b8" FontSize="11" TextTrimming="CharacterEllipsis" />
+              </StackPanel>
+              <Button Grid.Column="1" Content="Open ↗" Background="#1b4332" Foreground="White"
+                      CornerRadius="{StaticResource RadiusPill}" Padding="10,5" Margin="6,0,4,0"
+                      Command="{Binding OpenOutputFolderCommand}" />
+              <Button Grid.Column="2" Classes="tab" Content="×" Command="{Binding DismissResultCardCommand}" />
+            </Grid>
+          </Border>
+        </StackPanel>
+      </Grid>
+    </Border>
+  </Grid>
+</UserControl>

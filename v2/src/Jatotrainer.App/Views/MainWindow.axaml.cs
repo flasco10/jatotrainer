@@ -1,0 +1,154 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Platform.Storage;
+using Jatotrainer.App.ViewModels;
+
+namespace Jatotrainer.App.Views;
+
+public sealed partial class MainWindow : Window
+{
+    private readonly MainViewModel _vm;
+    private CompactWindow? _compactWindow;
+
+    public MainWindow() : this(new MainViewModel())
+    {
+    }
+
+    // Open roomier than the 1240x880 fallback in the XAML: up to 1560x1000, but at most 92% of the screen's
+    // work area (taskbar excluded) and never below the minimum size, centred.
+    private void FitToScreen()
+    {
+        var screen = Screens.Primary;
+        if (screen is null)
+            return;
+        var area = screen.WorkingArea;
+        var scale = screen.Scaling;
+        Width = Math.Max(MinWidth, Math.Min(1560, area.Width / scale * 0.92));
+        Height = Math.Max(MinHeight, Math.Min(1000, area.Height / scale * 0.92));
+        Position = new PixelPoint(area.X + (int)((area.Width - Width * scale) / 2),
+                                  area.Y + (int)((area.Height - Height * scale) / 2));
+    }
+
+    public MainWindow(MainViewModel vm)
+    {
+        _vm = vm;
+        DataContext = vm;
+        InitializeComponent();
+        FitToScreen();
+
+        vm.BrowseFolderHandler = async () =>
+        {
+            var picked = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            {
+                Title = "Choose your osu!stable Songs folder",
+                AllowMultiple = false
+            });
+            return picked.Count > 0 ? picked[0].TryGetLocalPath() : null;
+        };
+
+        vm.Marathon.BrowseImageHandler = async () =>
+        {
+            var picked = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "Choose a background image",
+                AllowMultiple = false,
+                FileTypeFilter =
+                [
+                    new FilePickerFileType("Images") { Patterns = ["*.png", "*.jpg", "*.jpeg", "*.bmp", "*.webp"] }
+                ]
+            });
+            return picked.Count > 0 ? picked[0].TryGetLocalPath() : null;
+        };
+
+        vm.StepMania.BrowseFolderHandler = async () =>
+        {
+            var picked = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            {
+                Title = "Choose a folder",
+                AllowMultiple = false
+            });
+            return picked.Count > 0 ? picked[0].TryGetLocalPath() : null;
+        };
+
+        vm.StepMania.BrowseFileHandler = async isSmToOsu =>
+        {
+            var patterns = isSmToOsu ? new[] { "*.ssc", "*.sm" } : new[] { "*.osu" };
+            var picked = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = isSmToOsu ? "Choose a StepMania .sm or .ssc file" : "Choose an osu! .osu file",
+                AllowMultiple = false,
+                FileTypeFilter = [new FilePickerFileType("Chart files") { Patterns = patterns }]
+            });
+            return picked.Count > 0 ? picked[0].TryGetLocalPath() : null;
+        };
+
+        vm.EnterCompactRequested = OpenCompactWindow;
+        vm.ExitCompactRequested = CloseCompactWindow;
+
+        KeyDown += (_, e) =>
+        {
+            if (e.Handled || !(_vm.IsRatesTab && _vm.IsInlinePreviewOpen))
+                return;
+
+            if (e.Key == Avalonia.Input.Key.Space && e.Source is not TextBox and not Button)
+            {
+                _vm.Preview.TogglePlay();
+                e.Handled = true;
+            }
+            else if (e.Key == Avalonia.Input.Key.F3 && e.Source is not TextBox)
+            {
+                _vm.Preview.AdjustNoteSpeed(-1);
+                e.Handled = true;
+            }
+            else if (e.Key == Avalonia.Input.Key.F4 && e.Source is not TextBox)
+            {
+                _vm.Preview.AdjustNoteSpeed(1);
+                e.Handled = true;
+            }
+            else if (e.Key is Avalonia.Input.Key.Left or Avalonia.Input.Key.Right && e.Source is not TextBox and not Slider)
+            {
+                var step = e.KeyModifiers.HasFlag(Avalonia.Input.KeyModifiers.Shift) ? 10000.0 : 2000.0;
+                var delta = e.Key == Avalonia.Input.Key.Right ? step : -step;
+                _vm.Preview.Seek(_vm.Preview.CurrentTimeMs + delta);
+                e.Handled = true;
+            }
+            else if (e.Key == Avalonia.Input.Key.Home && e.Source is not TextBox and not Slider)
+            {
+                _vm.Preview.Restart();
+                e.Handled = true;
+            }
+        };
+    }
+
+    private void PresetBox_SelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (sender is ListBox box && box.SelectedItem is string preset)
+        {
+            _vm.ApplyPresetCommand.Execute(preset);
+            box.SelectedIndex = -1;  // it's a menu, so nothing stays selected
+            PresetButton.Flyout?.Hide();
+        }
+    }
+
+    private void OpenCompactWindow()
+    {
+        if (_compactWindow is not null)
+            return;
+
+        Hide();
+        _compactWindow = new CompactWindow(_vm);
+        _compactWindow.Closed += (_, _) =>
+        {
+            _compactWindow = null;
+            _vm.IsCompactActive = false;
+            Show();
+            Activate();
+        };
+        _compactWindow.Show();
+    }
+
+    private void CloseCompactWindow()
+    {
+        _compactWindow?.Close();
+    }
+}
