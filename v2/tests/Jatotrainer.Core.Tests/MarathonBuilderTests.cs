@@ -247,12 +247,25 @@ public sealed class MarathonBuilderTests : IDisposable
         await Assert.ThrowsAsync<DifficultyExistsException>(() => MarathonBuilder.BuildMarathonAsync(Request("Hard")));
         Assert.Equal(files.Count, Directory.GetFiles(first.DestinationFolder).Length);
 
-        // With Overwrite: [Hard] is rebuilt in place, its old audio/collage replaced (not piled up), [Easy] untouched.
+        // With Overwrite: [Hard] gets fresh audio/collage names (osu! may hold the old ones open), the old ones are
+        // deleted, nothing piles up, [Easy] untouched.
         var easyBefore = File.ReadAllBytes(Path.Combine(first.DestinationFolder, "audio.mp3"));
         await MarathonBuilder.BuildMarathonAsync(Request("Hard", overwrite: true));
-        var after = Directory.GetFiles(first.DestinationFolder).Select(Path.GetFileName).OrderBy(f => f).ToList();
-        Assert.Equal(files.OrderBy(f => f), after);
+        var after = Directory.GetFiles(first.DestinationFolder).Select(Path.GetFileName).ToList();
+        Assert.Equal(files.Count, after.Count);
+        Assert.DoesNotContain("audio (Hard).mp3", after);
+        Assert.Contains("audio (Hard) 2.mp3", after);
+        var hardNow = File.ReadAllText(Directory.GetFiles(first.DestinationFolder, "*.osu").Single(f => f.EndsWith("[Hard].osu")));
+        Assert.Contains("AudioFilename: audio (Hard) 2.mp3", hardNow);
         Assert.Equal(easyBefore, File.ReadAllBytes(Path.Combine(first.DestinationFolder, "audio.mp3")));
+
+        // A file osu! holds open (here: the current [Hard] audio, opened without delete sharing) doesn't break an overwrite;
+        // it's left behind and removed by the next build.
+        using (File.Open(Path.Combine(first.DestinationFolder, "audio (Hard) 2.mp3"), FileMode.Open, FileAccess.Read, FileShare.Read))
+            await MarathonBuilder.BuildMarathonAsync(Request("Hard", overwrite: true));
+        Assert.Contains("audio (Hard) 2.mp3", Directory.GetFiles(first.DestinationFolder).Select(Path.GetFileName));
+        await MarathonBuilder.BuildMarathonAsync(Request("Hard", overwrite: true));
+        Assert.Equal(files.Count, Directory.GetFiles(first.DestinationFolder).Length);
     }
 
     [Fact]

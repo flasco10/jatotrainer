@@ -65,6 +65,21 @@ public static class MarathonBuilder
         return name;
     }
 
+    /// <summary>Deletes audio/images no .osu in the set refers to (a replaced difficulty's old files). Files osu! still has
+    /// open are skipped; the next build of this set tries again.</summary>
+    private static void DeleteUnusedMedia(string folder)
+    {
+        var used = string.Concat(Directory.EnumerateFiles(folder, "*.osu").Select(File.ReadAllText));
+        foreach (var file in Directory.EnumerateFiles(folder))
+        {
+            var ext = Path.GetExtension(file).ToLowerInvariant();
+            if (ext is not (".mp3" or ".ogg" or ".wav" or ".jpg" or ".jpeg" or ".png") ||
+                used.Contains(Path.GetFileName(file), StringComparison.OrdinalIgnoreCase))
+                continue;
+            try { File.Delete(file); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
     /// <summary>The difficulty's .osu plus its audio and background, unless another difficulty still uses them.</summary>
     private static List<string> FilesOfDifficulty(string folder, string osuName)
     {
@@ -668,11 +683,10 @@ public static class MarathonBuilder
         if (addingToSet)
         {
             var tag = RateBuilder.SafeName(version);
-            // A replaced difficulty keeps its old file names (they're freed); otherwise pick new ones.
-            audioName = replaced.FirstOrDefault(n => n.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase))
-                        ?? FreeName(destination, $"audio ({tag})", ".mp3", replaced);
-            backgroundName = replaced.FirstOrDefault(n => n.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase))
-                             ?? FreeName(destination, $"background ({tag})", ".jpg", replaced);
+            // Always fresh names, even when replacing: osu! keeps the shown map's audio/background open, so those
+            // files can't be replaced in place, and new names make osu! reload the difficulty.
+            audioName = FreeName(destination, $"audio ({tag})", ".mp3", []);
+            backgroundName = FreeName(destination, $"background ({tag})", ".jpg", []);
         }
 
         var prepared = new List<PreparedEntry>(request.Entries.Count);
@@ -928,7 +942,8 @@ public static class MarathonBuilder
             var movedAside = new List<string>();
             try
             {
-                foreach (var oldFile in replaced)
+                // Only the .osu is swapped; the old audio/background (maybe held open by osu!) are cleared afterwards.
+                foreach (var oldFile in replaced.Where(n => n.EndsWith(".osu", StringComparison.OrdinalIgnoreCase)))
                 {
                     File.Move(Path.Combine(destination, oldFile), Path.Combine(aside, oldFile));
                     movedAside.Add(oldFile);
@@ -952,6 +967,8 @@ public static class MarathonBuilder
                     try { Directory.Delete(destination, recursive: true); } catch { }
                 throw;
             }
+            if (addingToSet)
+                DeleteUnusedMedia(destination);
 
             progress?.Report((1.0, $"Created {destination}"));
             return new MarathonBuildResult(destination, offsetsMs);
