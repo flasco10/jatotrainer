@@ -38,7 +38,7 @@
     <Border Grid.Row="0" Background="{StaticResource BgHeaderBrush}"
             BorderBrush="{StaticResource BorderBrushSubtle}" BorderThickness="1"
             CornerRadius="{StaticResource RadiusPanel}" Padding="16,10" Margin="0,0,0,10">
-      <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto">
+      <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="Auto,Auto,*,Auto">
         <StackPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
           <Image Source="avares://Jatotrainer.App/Assets/logo.png" Width="36" Height="42" />
           <TextBlock Text="jatotrainer" FontSize="19" FontWeight="Bold" VerticalAlignment="Center" />
@@ -47,10 +47,11 @@
           </Border>
         </StackPanel>
 
-        <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Spacing="8"
+        <StackPanel Grid.Row="0" Grid.Column="3" Orientation="Horizontal" Spacing="8"
                     VerticalAlignment="Center" IsVisible="{Binding IsRatesTab}">
           <Button Classes="subtle" Content="{Binding SidebarToggleLabel}" Command="{Binding ToggleSidebarCommand}" />
-          <Button Classes="subtle" Content="Detect from osu!" Command="{Binding DetectFromOsuCommand}" />
+          <!-- One-off detect only matters when Follow is off. -->
+          <Button Classes="subtle" Content="Detect from osu!" Command="{Binding DetectFromOsuCommand}" IsVisible="{Binding !FollowOsu}" />
           <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="4,0">
             <TextBlock Text="Follow osu!" FontSize="12" Foreground="#cbd5e1" VerticalAlignment="Center" />
             <ToggleSwitch OnContent="" OffContent="" MinWidth="0" IsChecked="{Binding FollowOsu}" VerticalAlignment="Center" />
@@ -58,7 +59,7 @@
           <Button Classes="subtle" Content="Compact" Command="{Binding EnterCompactCommand}" />
         </StackPanel>
 
-        <Border Grid.Row="1" Grid.Column="0" HorizontalAlignment="Left" Margin="0,8,0,0"
+        <Border Grid.Row="0" Grid.Column="1" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="24,0,12,0"
                 Background="#131a2a" BorderBrush="#23283a" BorderThickness="1" CornerRadius="{StaticResource RadiusPill}" Padding="3">
           <StackPanel Orientation="Horizontal" Spacing="3">
             <Button Classes="tab" Classes.active="{Binding IsRatesTab}" Content="Rates"
@@ -72,7 +73,7 @@
           </StackPanel>
         </Border>
 
-        <Border Grid.Row="1" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,8,0,0"
+        <Border Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="4" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,8,0,0"
                 Background="#3b2611" BorderBrush="#7c4a03" BorderThickness="1" CornerRadius="{StaticResource RadiusPill}" Padding="10,4"
                 IsVisible="{Binding IsFfmpegMissing}">
           <TextBlock Text="FFmpeg missing — install FFmpeg or build with build_ffmpeg.sh" Foreground="#f5a524" FontSize="11" />
@@ -116,7 +117,8 @@
   <StackPanel Orientation="Horizontal" Spacing="4"><TextBlock Text="Mapper" VerticalAlignment="Center" /><Path Width="8" Height="6" VerticalAlignment="Center" Stroke="#8eb6ff" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" Data="{Binding SelectedSortOption, Converter={StaticResource SortArrow}, ConverterParameter=Mapper}" /></StackPanel>
 </Button>
               </StackPanel>
-              <Button Grid.Column="1" Classes="colhead" MinWidth="52" Command="{Binding SortByCommand}" CommandParameter="Keys">
+              <Button Grid.Column="1" Classes="colhead" MinWidth="52" Command="{Binding SortByCommand}" CommandParameter="Keys"
+                      IsVisible="{Binding ShowKeysColumn}">
   <StackPanel Orientation="Horizontal" Spacing="4"><TextBlock Text="Keys" VerticalAlignment="Center" /><Path Width="8" Height="6" VerticalAlignment="Center" Stroke="#8eb6ff" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" Data="{Binding SelectedSortOption, Converter={StaticResource SortArrow}, ConverterParameter=Keys}" /></StackPanel>
 </Button>
               <Button Grid.Column="2" Classes="colhead" MinWidth="52" HorizontalContentAlignment="Right"
@@ -138,12 +140,9 @@
                   <TextBlock Grid.Row="0" Grid.Column="0" Text="{Binding ArtistTitle}" FontWeight="SemiBold"
                              TextTrimming="CharacterEllipsis" />
                   <TextBlock Grid.Row="1" Grid.Column="0" FontSize="11" Foreground="#94a3b8"
-                             TextTrimming="CharacterEllipsis">
-                    <Run Text="{Binding Version}" />
-                    <Run Text=" · " />
-                    <Run Text="{Binding Creator}" />
-                  </TextBlock>
+                             TextTrimming="CharacterEllipsis" Text="{Binding DetailLine}" />
                   <Border Grid.Row="0" Grid.RowSpan="2" Grid.Column="1" Background="#171c2c" CornerRadius="{StaticResource RadiusPill}"
+                          IsVisible="{Binding $parent[ListBox].((vm:MainViewModel)DataContext).ShowKeysColumn}"
                           Padding="7,2" Margin="6,0" VerticalAlignment="Center">
                     <TextBlock Text="{Binding KeysLabel}" FontSize="11" Foreground="#8eb6ff" />
                   </Border>
@@ -360,7 +359,7 @@
                     CornerRadius="{StaticResource RadiusCard}" Padding="12,8">
               <StackPanel Spacing="6">
                 <TextBlock Text="{Binding ProgressLabel}" Foreground="#94a3b8" FontSize="12" />
-                <ProgressBar Minimum="0" Maximum="1" Value="{Binding ProgressValue}" Height="8" />
+                <ProgressBar Minimum="0" Maximum="1" Value="{Binding ProgressValue}" Height="8" IsVisible="{Binding IsBusy}" />
               </StackPanel>
             </Border>
 
@@ -389,7 +388,7 @@
           <StackPanel DockPanel.Dock="Top" Margin="2,0,0,8">
             <StackPanel Spacing="4">
               <TextBlock Text="Preview rate" FontSize="11" Foreground="#94a3b8" />
-              <ListBox Classes="segmented" ItemsSource="{Binding PreviewRateOptions}" SelectedItem="{Binding SelectedPreviewRate}">
+              <ListBox Classes="segmented rates" ItemsSource="{Binding PreviewRateOptions}" SelectedItem="{Binding SelectedPreviewRate}">
                 <ListBox.ItemsPanel>
                   <ItemsPanelTemplate>
                     <WrapPanel />

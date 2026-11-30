@@ -222,7 +222,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void ToggleRatesText() => ShowRatesText = !ShowRatesText;
     public bool IsFfmpegMissing => string.IsNullOrEmpty(FfmpegPath);
-    public string SidebarToggleLabel => SidebarExpanded ? "Collapse sidebar" : "Expand sidebar";
+    public string SidebarToggleLabel => SidebarExpanded ? "Hide library" : "Show library";
+    /// <summary>The Keys column only says something when the list mixes key counts.</summary>
+    public bool ShowKeysColumn => VisibleMaps.Select(m => m.Keys).Distinct().Skip(1).Any();
     public string LogsToggleLabel => LogsExpanded ? "Collapse conversion logs  ▴" : "Expand conversion logs  ▾";
     private bool _scanning;  // a library scan also sets IsBusy; the button must not claim it's creating rates
     public string CreateButtonLabel => !IsBusy ? "Create rates" : _scanning ? "Scanning library…" : "Creating rates…";
@@ -500,7 +502,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         var r = Math.Round(RateSliderValue, 2);
         var bpm = SelectedMap is not null ? $" · {Math.Round(SelectedMap.Bpm * r)} BPM" : "";
-        RateSliderLabel = $"{RateBuilder.FormatRate(r)}×{bpm}";
+        RateSliderLabel = $"New rate {RateBuilder.FormatRate(r)}×{bpm}";
     }
 
     private void RefreshDerivedOptions()
@@ -732,6 +734,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             : ChartLibrarySorter.Apply(matched, SelectedSortOption);
 
         VisibleMaps = ordered.Take(ListLimit).ToList();
+        OnPropertyChanged(nameof(ShowKeysColumn));
         MapCountText = totalMatches <= ListLimit
             ? $"{totalMatches} difficulties"
             : $"{totalMatches} difficulties (showing first {ListLimit}, refine search)";

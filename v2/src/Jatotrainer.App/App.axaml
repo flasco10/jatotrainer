@@ -114,6 +114,15 @@
       <Setter Property="Background" Value="#6576ef" />
       <Setter Property="Foreground" Value="White" />
     </Style>
+    <!-- Rate choices keep the rates' gold when selected, so the same rates never show in two colours. -->
+    <Style Selector="ListBox.rates ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#b88925" />
+      <Setter Property="Foreground" Value="White" />
+    </Style>
+    <Style Selector="ListBox.rates ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#d0a341" />
+      <Setter Property="Foreground" Value="White" />
+    </Style>
     <!-- Clickable table column headers above the chart lists. -->
     <Style Selector="Button.colhead">
       <Setter Property="Background" Value="Transparent" />

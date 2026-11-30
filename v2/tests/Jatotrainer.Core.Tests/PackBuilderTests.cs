@@ -214,6 +214,14 @@ public sealed class PackBuilderTests : IDisposable
     }
 
     [Fact]
+    public void DetailLineSkipsUnknownParts()
+    {
+        Assert.Equal("Hard · Alice", new BeatmapInfo { Version = "Hard", Creator = "Alice" }.DetailLine);
+        Assert.Equal("Hard", new BeatmapInfo { Version = "Hard", Creator = "?" }.DetailLine);
+        Assert.Equal("", new BeatmapInfo { Version = "?", Creator = " " }.DetailLine);
+    }
+
+    [Fact]
     public void ChartLibrarySorter_HeaderClickTogglesDirection()
     {
         Assert.Equal("Sort: Mapper", ChartLibrarySorter.Toggle("Sort: Title", "Mapper"));
