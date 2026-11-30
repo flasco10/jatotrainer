@@ -115,7 +115,7 @@
               <StackPanel Spacing="4">
                 <TextBlock Text="• Multiple rates per song (e.g. 1, 1.1, 1.2)" FontSize="11.5" Foreground="#cbd5e1" TextWrapping="Wrap" />
                 <TextBlock Text="• Shared backgrounds are stored once" FontSize="11.5" Foreground="#cbd5e1" TextWrapping="Wrap" />
-                <TextBlock Text="• Optional 8-bit PNG quantization &amp; Various Artists tags" FontSize="11.5" Foreground="#cbd5e1" TextWrapping="Wrap" />
+                <TextBlock Text="• Optional background compression &amp; Various Artists tags" FontSize="11.5" Foreground="#cbd5e1" TextWrapping="Wrap" />
               </StackPanel>
             </StackPanel>
           </Border>
@@ -210,7 +210,7 @@
 
             <CheckBox Content="Set Artist to Various Artists" IsChecked="{Binding VariousArtists}" FontSize="12" />
             <CheckBox Content="Include original artist in diff name" IsChecked="{Binding IncludeArtistInDiffname}" FontSize="12" />
-            <CheckBox Content="Quantize backgrounds to 8-bit PNG" IsChecked="{Binding Backgrounds8Bit}" FontSize="12" />
+            <CheckBox Content="Compress backgrounds (JPEG, smaller pack)" IsChecked="{Binding Backgrounds8Bit}" FontSize="12" />
             <CheckBox Content="Change pitch on new entries (nightcore)" IsChecked="{Binding DefaultPitch}" FontSize="12" />
 
             <!-- Pack Output Summary Card -->

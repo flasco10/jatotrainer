@@ -3,8 +3,8 @@ using System.Text;
 using Jatotrainer.Core.Builders;
 using Jatotrainer.Core.Osu;
 using Jatotrainer.Core.StepMania;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.PixelFormats;
+using Jatotrainer.Core.Imaging;
+using SkiaSharp;
 using Xunit;
 
 namespace Jatotrainer.Core.Tests;
@@ -24,8 +24,9 @@ public sealed class StepManiaConverterTests : IDisposable
         Directory.CreateDirectory(_outputDir);
 
         File.WriteAllBytes(Path.Combine(_sourceDir, "music.wav"), [0x52, 0x49, 0x46, 0x46]);
-        using var img = new Image<Rgba32>(8, 8, new Rgba32(50, 90, 200, 255));
-        img.SaveAsPng(Path.Combine(_sourceDir, "bg.png"));
+        using var img = new SKBitmap(8, 8);
+        img.Erase(new SKColor(50, 90, 200));
+        ImageFiles.SavePng(img, Path.Combine(_sourceDir, "bg.png"));
     }
 
     public void Dispose()

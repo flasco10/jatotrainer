@@ -5,8 +5,7 @@ using Jatotrainer.Core.Audio;
 using Jatotrainer.Core.Osu;
 using Jatotrainer.Core.StepMania;
 using Jatotrainer.Core.Transform;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.PixelFormats;
+using Jatotrainer.Core.Imaging;
 
 namespace Jatotrainer.Core.Builders;
 
@@ -1048,8 +1047,8 @@ public static class StepManiaConverter
             return name;
         }
 
-        using var img = Image.Load<Rgba32>(bgPath);
-        img.SaveAsPng(Path.Combine(folder, "background.png"));
+        using var img = ImageFiles.Load(bgPath);
+        ImageFiles.SavePng(img, Path.Combine(folder, "background.png"));
         return "background.png";
     }
 

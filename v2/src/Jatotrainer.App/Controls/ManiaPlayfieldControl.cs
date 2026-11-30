@@ -7,8 +7,8 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Jatotrainer.Core.Preview;
-using SixLabors.ImageSharp.PixelFormats;
-using ImageSharpImage = SixLabors.ImageSharp.Image;
+using Jatotrainer.Core.Imaging;
+using SkiaSharp;
 
 namespace Jatotrainer.App.Controls;
 
@@ -867,11 +867,10 @@ public sealed class ManiaPlayfieldControl : Control
 
         public static SkinSprite? Load(string path)
         {
-            var info = ImageSharpImage.Identify(path);
-            if (info is null || info.Width <= 0 || info.Height <= 0)
+            if (ImageFiles.Size(path) is not { } size || size.Width <= 0 || size.Height <= 0)
                 return null;
 
-            if (info.Height <= MaxChunkHeight)
+            if (size.Height <= MaxChunkHeight)
             {
                 var bmp = new Bitmap(path);
                 return new SkinSprite(
@@ -882,7 +881,7 @@ public sealed class ManiaPlayfieldControl : Control
             }
 
             // Slice tall Percy LN textures (> 4096px) into GPU-safe chunks so Skia/D3D never downscales/squishes them.
-            using var img = ImageSharpImage.Load<Rgba32>(path);
+            using var img = LoadRgba(path);
             var w = img.Width;
             var h = img.Height;
             var rowByteLen = w * 4;
@@ -908,39 +907,43 @@ public sealed class ManiaPlayfieldControl : Control
             return new SkinSprite(w, h, chunks, hasRepeatingTail);
         }
 
-        private static bool RowsUniformFrom(SixLabors.ImageSharp.Image<Rgba32> img, int startY)
+        // Straight (unpremultiplied) RGBA rows, the layout the WriteableBitmaps below expect.
+        private static SKBitmap LoadRgba(string path)
         {
-            var refRow = new byte[img.Width * 4];
-            var curRow = new byte[img.Width * 4];
-            var uniform = true;
-
-            img.ProcessPixelRows(accessor =>
+            using var codec = SKCodec.Create(path) ?? throw new InvalidDataException($"Can't read {Path.GetFileName(path)}.");
+            var info = new SKImageInfo(codec.Info.Width, codec.Info.Height, SKColorType.Rgba8888, SKAlphaType.Unpremul);
+            var bmp = new SKBitmap(info);
+            var result = codec.GetPixels(info, bmp.GetPixels());
+            if (result is not (SKCodecResult.Success or SKCodecResult.IncompleteInput))
             {
-                MemoryMarshal.AsBytes(accessor.GetRowSpan(startY)).CopyTo(refRow);
-                for (var y = startY + 1; y < accessor.Height; y++)
-                {
-                    MemoryMarshal.AsBytes(accessor.GetRowSpan(y)).CopyTo(curRow);
-                    if (!curRow.AsSpan().SequenceEqual(refRow))
-                    {
-                        uniform = false;
-                        break;
-                    }
-                }
-            });
+                bmp.Dispose();
+                throw new InvalidDataException($"Can't read {Path.GetFileName(path)} ({result}).");
+            }
+            return bmp;
+        }
 
-            return uniform;
+        private static ReadOnlySpan<byte> Row(SKBitmap img, int y) => img.GetPixelSpan().Slice(y * img.RowBytes, img.Width * 4);
+
+        private static bool RowsUniformFrom(SKBitmap img, int startY)
+        {
+            var refRow = Row(img, startY);
+            for (var y = startY + 1; y < img.Height; y++)
+            {
+                if (!Row(img, y).SequenceEqual(refRow))
+                    return false;
+            }
+            return true;
         }
 
         private static WriteableBitmap CreateUniformChunk(
-            SixLabors.ImageSharp.Image<Rgba32> img,
+            SKBitmap img,
             int srcY,
             int height,
             int width,
             int rowByteLen)
         {
             var wb = new WriteableBitmap(new PixelSize(width, height), new Vector(96, 96), PixelFormat.Rgba8888, AlphaFormat.Unpremul);
-            var rowBuf = new byte[rowByteLen];
-            img.ProcessPixelRows(accessor => MemoryMarshal.AsBytes(accessor.GetRowSpan(srcY)).CopyTo(rowBuf));
+            var rowBuf = Row(img, srcY).ToArray();
 
             using var fb = wb.Lock();
             for (var y = 0; y < height; y++)
@@ -949,7 +952,7 @@ public sealed class ManiaPlayfieldControl : Control
         }
 
         private static WriteableBitmap CreateSliceChunk(
-            SixLabors.ImageSharp.Image<Rgba32> img,
+            SKBitmap img,
             int startY,
             int height,
             int width,
@@ -959,14 +962,11 @@ public sealed class ManiaPlayfieldControl : Control
             var rowBuf = new byte[rowByteLen];
 
             using var fb = wb.Lock();
-            img.ProcessPixelRows(accessor =>
+            for (var y = 0; y < height; y++)
             {
-                for (var y = 0; y < height; y++)
-                {
-                    MemoryMarshal.AsBytes(accessor.GetRowSpan(startY + y)).CopyTo(rowBuf);
-                    Marshal.Copy(rowBuf, 0, fb.Address + y * fb.RowBytes, rowByteLen);
-                }
-            });
+                Row(img, startY + y).CopyTo(rowBuf);
+                Marshal.Copy(rowBuf, 0, fb.Address + y * fb.RowBytes, rowByteLen);
+            }
             return wb;
         }
 

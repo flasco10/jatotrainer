@@ -5,10 +5,7 @@ using System.Text.RegularExpressions;
 using Jatotrainer.Core.Audio;
 using Jatotrainer.Core.Osu;
 using Jatotrainer.Core.Transform;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Formats.Png;
-using SixLabors.ImageSharp.PixelFormats;
-using SixLabors.ImageSharp.Processing.Processors.Quantization;
+using Jatotrainer.Core.Imaging;
 
 namespace Jatotrainer.Core.Builders;
 
@@ -39,6 +36,7 @@ public sealed class PackBuildRequest
     public bool DefaultPitch { get; init; }
     public bool VariousArtists { get; init; }
     public string AudioQuality { get; init; } = "Original";
+    // "Compress backgrounds": re-encodes them as JPEG. The name is from when this made 8-bit PNGs (kept for saved drafts).
     public bool Backgrounds8Bit { get; init; }
     public bool IncludeArtistInDiffname { get; init; }
 }
@@ -47,6 +45,7 @@ public sealed record PackBuildResult(string DestinationFolder, int ChartsCreated
 
 public static class PackBuilder
 {
+    public const int CompressedBackgroundQuality = 85;  // JPEG: map art stays clean, files are a fraction of a PNG
     public static IReadOnlyList<string> AudioQualityOptions { get; } =
     [
         "Original", "128 kbps", "160 kbps", "192 kbps", "256 kbps", "320 kbps"
@@ -344,19 +343,13 @@ public static class PackBuilder
                     var bgKey = (digest, request.Backgrounds8Bit);
                     if (!sharedBackgrounds.TryGetValue(bgKey, out var cachedBgName))
                     {
-                        var ext = request.Backgrounds8Bit ? ".png" : Path.GetExtension(bgSource);
+                        var ext = request.Backgrounds8Bit ? ".jpg" : Path.GetExtension(bgSource);
                         cachedBgName = UniqueName(stem + ext);
                         var destBg = Path.Combine(stage, cachedBgName);
                         if (request.Backgrounds8Bit)
                         {
-                            using var img = Image.Load<Rgba32>(bgSource);
-                            var encoder = new PngEncoder
-                            {
-                                ColorType = PngColorType.Palette,
-                                Quantizer = new OctreeQuantizer(new QuantizerOptions { MaxColors = 256 }),
-                                CompressionLevel = PngCompressionLevel.BestCompression
-                            };
-                            await img.SaveAsync(destBg, encoder, ct);
+                            using var img = ImageFiles.Load(bgSource);
+                            await File.WriteAllBytesAsync(destBg, ImageFiles.EncodeJpeg(img, CompressedBackgroundQuality), ct);
                         }
                         else
                         {
