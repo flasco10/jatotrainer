@@ -6,6 +6,7 @@ using Jatotrainer.Core.Builders;
 using Jatotrainer.Core.Config;
 using Jatotrainer.Core.Osu;
 using Jatotrainer.Core.Models;
+using Jatotrainer.Core.Transform;
 
 namespace Jatotrainer.App.ViewModels;
 
@@ -123,6 +124,12 @@ public sealed partial class PackViewModel : ObservableObject
         : "Select a chart in the Rates tab first";
 
     public Action? OnBuildCompleted { get; set; }
+    /// <summary>Set by the main view model: preview a chart at the given rates and pitch.</summary>
+    public Action<BeatmapInfo, List<double>, bool>? PreviewRequested { get; set; }
+
+    [RelayCommand]
+    private void PreviewEntry(PackEntryItem item)
+        => PreviewRequested?.Invoke(item.Info, RateBuilder.SplitRates(item.RatesText, allowOriginal: true).Rates, item.Pitch);
 
     public PackViewModel()
     {

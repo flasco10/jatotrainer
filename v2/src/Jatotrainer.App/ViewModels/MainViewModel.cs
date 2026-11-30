@@ -76,6 +76,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Preview.PreferencesChanged += SavePreviewPreferences;
         FfmpegPath = FfmpegService.FindFfmpeg();
         Pack.OnBuildCompleted = () => _ = ScanSongsAsync();
+        Pack.PreviewRequested = PreviewCard;
+        Marathon.PreviewRequested = PreviewCard;
         Marathon.OnBuildCompleted = () => _ = ScanSongsAsync();
         StepMania.OnSongsExportCompleted = () => _ = ScanSongsAsync();
         SyncBuildersContext();
@@ -598,9 +600,34 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         SyncPreviewContext();
     }
 
+    // A Pack / Marathon queue card being previewed in its own window. While set, the Rates tab doesn't drive the preview.
+    private (BeatmapInfo Map, List<double> Rates, bool Pitch, string Title)? _cardPreview;
+
+    /// <summary>Set by the main window: shows (or brings forward) the card preview window.</summary>
+    public Action? OpenCardPreviewWindow { get; set; }
+    public string CardPreviewTitle => _cardPreview is { } c ? $"Preview · {c.Title}" : "Preview";
+
+    /// <summary>Play a queue card's chart at its own rate(s) and pitch (no LN: cards don't have it).</summary>
+    public void PreviewCard(BeatmapInfo map, List<double> rates, bool pitch)
+    {
+        _cardPreview = (map, rates.Count > 0 ? rates : [1.0], pitch, $"{map.ArtistTitle} [{map.Version}]");
+        OnPropertyChanged(nameof(CardPreviewTitle));
+        SyncPreviewContext();
+        OpenCardPreviewWindow?.Invoke();
+    }
+
+    /// <summary>The card preview window closed: hand the preview back to the Rates tab.</summary>
+    public void EndCardPreview()
+    {
+        _cardPreview = null;
+        Preview.Pause();
+        SyncPreviewContext();
+    }
+
     private void SyncPreviewContext()
     {
-        var (rates, _) = RateBuilder.SplitRates(RatesText, allowOriginal: IsLnActive);
+        var card = _cardPreview;
+        var rates = card?.Rates ?? RateBuilder.SplitRates(RatesText, allowOriginal: IsLnActive).Rates;
         // One chip per chosen rate, so any of them can be previewed (it used to always be the first).
         var labels = rates.Select(r => r.ToString("0.###", CultureInfo.InvariantCulture) + "x").ToList();
         if (!labels.SequenceEqual(PreviewRateOptions))
@@ -612,6 +639,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
         var previewRate = index >= 0 ? rates[index] : 1.0;
+        if (card is { } c)
+        {
+            Preview.SyncContext(c.Map, previewRate, c.Pitch, LnMode.Off, CurrentLnDensity, CurrentLnGap, isTabActive: true);
+            return;
+        }
         Preview.SyncContext(
             SelectedMap,
             previewRate,

@@ -194,6 +194,12 @@ public sealed partial class MarathonViewModel : ObservableObject
 
     public Func<Task<string?>>? BrowseImageHandler { get; set; }
     public Action? OnBuildCompleted { get; set; }
+    /// <summary>Set by the main view model: preview a chart at the given rates and pitch.</summary>
+    public Action<BeatmapInfo, List<double>, bool>? PreviewRequested { get; set; }
+
+    [RelayCommand]
+    private void PreviewEntry(MarathonEntryItem item)
+        => PreviewRequested?.Invoke(item.Info, RateBuilder.SplitRates(item.RateText, allowOriginal: true).Rates, item.Pitch);
 
     public MarathonViewModel()
     {
