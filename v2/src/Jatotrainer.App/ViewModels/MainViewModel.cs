@@ -1072,6 +1072,23 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ConfigStore.Save(_config);
     }
 
+    public (int X, int Y, int Width, int Height, bool Maximized)? SavedWindow =>
+        _config.WindowRect is [var x, var y, var w, var h] ? (x, y, w, h, _config.WindowMaximized) : null;
+
+    public void SaveWindow(int x, int y, int width, int height)
+    {
+        _config.WindowRect = [x, y, width, height];
+        _config.WindowMaximized = false;
+        ConfigStore.Save(_config);
+    }
+
+    /// <summary>Closed while maximised (or minimised): keep the last normal size, just record the state.</summary>
+    public void SaveWindowMaximized(bool maximized)
+    {
+        _config.WindowMaximized = maximized;
+        ConfigStore.Save(_config);
+    }
+
     public void Dispose()
     {
         Preview.PreferencesChanged -= SavePreviewPreferences;

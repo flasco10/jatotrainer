@@ -73,7 +73,9 @@ public sealed class DraftStoreTests : IDisposable
             PreviewNoteSpeed = 31,
             PreviewDimOpacity = 0.85,
             PreviewVolume = 0.45,
-            PreviewSkinName = "boj!mania"
+            PreviewSkinName = "boj!mania",
+            WindowRect = [120, 80, 1500, 940],
+            WindowMaximized = true
         };
 
         ConfigStore.Save(cfg, cfgPath);
@@ -85,5 +87,7 @@ public sealed class DraftStoreTests : IDisposable
         Assert.Equal(0.85, loaded.PreviewDimOpacity, 3);
         Assert.Equal(0.45, loaded.PreviewVolume, 3);
         Assert.Equal("boj!mania", loaded.PreviewSkinName);
+        Assert.Equal(new[] { 120, 80, 1500, 940 }, loaded.WindowRect);
+        Assert.True(loaded.WindowMaximized);
     }
 }

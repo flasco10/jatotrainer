@@ -18,11 +18,13 @@
           </Grid>
         </StackPanel>
 
-        <Button Grid.Row="1" Margin="0,0,0,8" Classes="subtle"
-                Content="+ Add current chart"
+        <!-- Only shown when osu! / the Rates tab has a chart to offer, and says which one. -->
+        <Button Grid.Row="1" Margin="0,0,0,8" Classes="subtle" IsVisible="{Binding HasGlobalSelectedMap}"
                 ToolTip.Tip="{Binding GlobalSelectedTooltip}"
                 Command="{Binding AddCurrentSelectionCommand}"
-                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center">
+          <TextBlock Text="{Binding GlobalSelectedChipText}" TextTrimming="CharacterEllipsis" />
+        </Button>
 
         <DockPanel Grid.Row="2">
         <!-- Table-style header: click a column to sort, click again to reverse. -->
@@ -69,8 +71,9 @@
         </ListBox>
         </DockPanel>
 
-        <Button Grid.Row="3" Margin="0,8,0,0" Classes="subtle" Content="+ Add highlighted map"
+        <Button Grid.Row="3" Margin="0,8,0,0" Classes="subtle" Content="+ Add selected"
                 Command="{Binding AddHighlightedMapCommand}"
+                IsEnabled="{Binding SelectedLibraryMap, Converter={x:Static ObjectConverters.IsNotNull}}"
                 HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
       </Grid>
     </Border>
@@ -106,10 +109,8 @@
                   Padding="24,22" IsVisible="{Binding IsQueueEmpty}">
             <StackPanel Spacing="10" HorizontalAlignment="Center">
               <TextBlock Text="Your pack queue is empty" FontSize="16" FontWeight="Bold" HorizontalAlignment="Center" />
-              <TextBlock Text="Double-click any chart in the library or use + Add current chart to start building a clean practice or dan pack."
+              <TextBlock Text="Double-click a chart in the library on the left (or select it and press + Add selected) to start building a practice or dan pack."
                          FontSize="12" Foreground="#94a3b8" TextWrapping="Wrap" TextAlignment="Center" />
-              <Button Classes="primary" Content="+ Add current chart" ToolTip.Tip="{Binding GlobalSelectedTooltip}"
-                      Command="{Binding AddCurrentSelectionCommand}" Padding="16,8" HorizontalAlignment="Center" />
               <Border Height="1" Background="#1f2840" Margin="0,4" />
               <StackPanel Spacing="4">
                 <TextBlock Text="• Multiple rates per song (e.g. 1, 1.1, 1.2)" FontSize="11.5" Foreground="#cbd5e1" />

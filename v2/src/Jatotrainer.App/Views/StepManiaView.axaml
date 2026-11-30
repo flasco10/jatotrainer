@@ -21,12 +21,17 @@
                       Command="{Binding SetDirectionOsuToSmCommand}" />
             </StackPanel>
           </Border>
-          <Button Grid.Column="1" Classes="primary" Content="Scan source" Command="{Binding ScanSourceCommand}" Padding="14,6" />
+          <Button Grid.Column="1" Classes="subtle" Content="Rescan" Command="{Binding ScanSourceCommand}" Padding="14,6"
+                  ToolTip.Tip="Folder… and File… load charts straight away; this reloads the current source." />
         </Grid>
 
         <!-- Source Picker -->
         <Grid Grid.Row="1" Margin="0,0,0,8" ColumnDefinitions="*,Auto,Auto,Auto">
-          <TextBox Grid.Column="0" Watermark="Source folder or .sm / .ssc / .osu file…" Text="{Binding SourcePath}" Margin="0,0,6,0" />
+          <TextBox Grid.Column="0" Watermark="Source folder or .sm / .ssc / .osu file… (Enter to load)" Text="{Binding SourcePath}" Margin="0,0,6,0">
+            <TextBox.KeyBindings>
+              <KeyBinding Gesture="Enter" Command="{Binding ScanSourceCommand}" />
+            </TextBox.KeyBindings>
+          </TextBox>
           <Button Grid.Column="1" Classes="subtle" Content="Folder…" Command="{Binding BrowseSourceFolderCommand}" Margin="0,0,4,0" />
           <Button Grid.Column="2" Classes="subtle" Content="File…" Command="{Binding BrowseSourceFileCommand}" Margin="0,0,4,0" />
           <Button Grid.Column="3" Classes="subtle" Content="Songs" Command="{Binding UseSongsAsSourceCommand}" IsVisible="{Binding IsOsuToSm}" />
@@ -62,7 +67,7 @@
                   Padding="22,18" IsVisible="{Binding IsCatalogEmpty}">
             <StackPanel Spacing="8" HorizontalAlignment="Center">
               <TextBlock Text="No charts loaded yet" FontSize="15" FontWeight="Bold" HorizontalAlignment="Center" />
-              <TextBlock Text="Pick a StepMania pack folder or chart file (.sm / .ssc) — or osu! Songs folder in osu! → StepMania mode — then click Scan source."
+              <TextBlock Text="Pick a StepMania pack folder or chart file (.sm / .ssc) — or osu! Songs folder in osu! → StepMania mode. Charts load as soon as you pick it."
                          FontSize="11.5" Foreground="#94a3b8" TextWrapping="Wrap" TextAlignment="Center" />
             </StackPanel>
           </Border>

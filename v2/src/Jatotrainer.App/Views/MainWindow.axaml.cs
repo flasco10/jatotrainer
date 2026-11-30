@@ -29,12 +29,35 @@ public sealed partial class MainWindow : Window
                                   area.Y + (int)((area.Height - Height * scale) / 2));
     }
 
+    // Reopen where it was left, but only if the title bar would land on a screen (monitors get unplugged or moved).
+    private void RestoreWindow()
+    {
+        if (_vm.SavedWindow is not { } saved)
+            return;
+        var titleBar = new PixelRect(saved.X, saved.Y, 160, 40);
+        if (!Screens.All.Any(s => s.WorkingArea.Intersects(titleBar)))
+            return;
+        Width = Math.Max(MinWidth, saved.Width);
+        Height = Math.Max(MinHeight, saved.Height);
+        Position = new PixelPoint(saved.X, saved.Y);
+        if (saved.Maximized)
+            WindowState = WindowState.Maximized;
+    }
+
     public MainWindow(MainViewModel vm)
     {
         _vm = vm;
         DataContext = vm;
         InitializeComponent();
         FitToScreen();
+        RestoreWindow();
+        Closing += (_, _) =>
+        {
+            if (WindowState == WindowState.Normal)
+                _vm.SaveWindow(Position.X, Position.Y, (int)Width, (int)Height);
+            else
+                _vm.SaveWindowMaximized(WindowState == WindowState.Maximized);
+        };
 
         vm.BrowseFolderHandler = async () =>
         {

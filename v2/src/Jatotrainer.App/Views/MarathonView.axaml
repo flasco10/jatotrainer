@@ -23,11 +23,13 @@
           </Grid>
         </StackPanel>
 
-        <Button Grid.Row="1" Margin="0,0,0,8" Classes="subtle"
-                Content="+ Add current chart"
+        <!-- Only shown when osu! / the Rates tab has a chart to offer, and says which one. -->
+        <Button Grid.Row="1" Margin="0,0,0,8" Classes="subtle" IsVisible="{Binding HasGlobalSelectedMap}"
                 ToolTip.Tip="{Binding GlobalSelectedTooltip}"
                 Command="{Binding AddCurrentSelectionCommand}"
-                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center">
+          <TextBlock Text="{Binding GlobalSelectedChipText}" TextTrimming="CharacterEllipsis" />
+        </Button>
 
         <DockPanel Grid.Row="2">
         <!-- Table-style header: click a column to sort, click again to reverse. -->
@@ -74,8 +76,9 @@
         </ListBox>
         </DockPanel>
 
-        <Button Grid.Row="3" Margin="0,8,0,0" Classes="subtle" Content="+ Add highlighted map"
+        <Button Grid.Row="3" Margin="0,8,0,0" Classes="subtle" Content="+ Add selected"
                 Command="{Binding AddHighlightedMapCommand}"
+                IsEnabled="{Binding SelectedLibraryMap, Converter={x:Static ObjectConverters.IsNotNull}}"
                 HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
       </Grid>
     </Border>
@@ -149,10 +152,8 @@
                     Padding="20,16" IsVisible="{Binding IsQueueEmpty}">
               <StackPanel Spacing="8" HorizontalAlignment="Center">
                 <TextBlock Text="No songs in this marathon yet" FontSize="15" FontWeight="Bold" HorizontalAlignment="Center" />
-                <TextBlock Text="Add 2 or more maps with the same key count to stitch them into one continuous marathon."
+                <TextBlock Text="Double-click 2 or more maps with the same key count in the library on the left to stitch them into one continuous marathon."
                            FontSize="11.5" Foreground="#94a3b8" TextWrapping="Wrap" TextAlignment="Center" />
-                <Button Classes="primary" Content="+ Add current chart" ToolTip.Tip="{Binding GlobalSelectedTooltip}"
-                        Command="{Binding AddCurrentSelectionCommand}" Padding="14,7" HorizontalAlignment="Center" />
               </StackPanel>
             </Border>
 
