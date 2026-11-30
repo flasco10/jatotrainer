@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Same SkiaSharp as Avalonia 11.2.5 uses, so the app ships one copy. -->
+    <PackageReference Include="SkiaSharp" Version="2.88.9" />
+    <ProjectReference Include="..\..\..\vendor\piotrekol\OsuMemoryDataProvider\OsuMemoryDataProvider.csproj" />
+  </ItemGroup>
+</Project>

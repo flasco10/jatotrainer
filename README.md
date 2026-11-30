@@ -1,54 +1,128 @@
-# Jatotrainer Features
+<p align="center">
+  <img src="assets/logo.png" alt="jatotrainer logo" width="128">
+</p>
 
-Jatotrainer is a Windows tool for osu!mania. Generate several rates of a chart in one pass, build a custom practice pack, or convert charts between osu!mania and StepMania.
+<h1 align="center">jatotrainer</h1>
 
-- **Batch rates:** Generate multiple rates at once, with preview points, Kiai timing, bookmarks, and BPM adjusted for each rate.
-- **Practice settings:** Customize difficulty names and OD, and choose whether pitch changes with the rate or stays the same.
-- **Chart selection:** Browse your Songs folder, follow the selected chart in osu!stable without requiring tosu, or use Compact Mode for quick conversions.
-- **Pack Maker:** Combine charts into a practice pack, choose rates per chart, and reduce pack size with audio and background compression.
-- **(BETA) StepMania conversion:** Convert individual charts or whole packs between osu!mania and StepMania, with timing checks and logs for unsupported features.
+Rate changer, marathon maker, pack maker and StepMania converter for osu!mania, in one app. Works with osu!stable on Windows.
 
-# Compact mode
+![jatotrainer](docs/screenshot-rates.png)
 
-- Transforms the app into a small compact window for the rate changer
+## Install
 
-## Build the Windows x64 installer
+Download `jatotrainer-<version>-Setup.exe` from [releases](https://github.com/flasco10/jatotrainer/releases/latest) and run it. If Windows SmartScreen complains, click More info, then Run anyway (the exe isn't signed).
 
-1. Install [64-bit Python 3.11 or newer](https://www.python.org/downloads/windows/)
-   with Python on PATH, the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0),
-   [MSYS2](https://www.msys2.org/) and [Inno Setup 6](https://jrsoftware.org/isdl.php).
-2. Update MSYS2 following its setup instructions. In the **UCRT64** shell, install
-   the compiler and build tools:
-   ```sh
-   pacman -S --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-nasm mingw-w64-ucrt-x86_64-pkgconf make diffutils
-   ```
-3. From Windows, run `build_installer.bat`. If MSYS2 is not in `C:/msys64`, set
-   `JATO_MSYS2` to its installation folder first. The build compiles FFmpeg
-   from the included source archives and publishes the reader as a self-contained
-   Windows x64 executable.
-4. For a public release, publish **both** files from `installer-output` next to
-   each other: `jatotrainer-Setup.exe` and `jatotrainer-corresponding-source.zip`.
-   Keep the source available for that exact binary release. Do the same for any
-   portable binaries (`build.bat`, then `python source_release.py`).
+There's also a portable zip if you don't want to install it.
 
-### Releasing with GitHub Actions
+The app checks for updates on launch and shows an Update button when there's a new version.
 
-`.github/workflows/release.yml` does all of the above on a clean Windows runner,
-so nothing needs to be installed locally. Push a version tag to publish a
-GitHub Release with the installer, the portable zip and the source zip:
+osu!lazer isn't supported.
+
+## How it works
+
+jatotrainer reads your osu! Songs folder and lists your mania maps. Pick one from the list, or turn on Follow osu! and it picks whatever you have selected in game.
+
+Whatever you make is saved into your Songs folder and imported into osu! automatically. If osu! is closed, it gets imported the next time you open it.
+
+## Rates
+
+Pick a map, click the rates you want, press Create rates. Each rate is added as a new difficulty to the same beatmap set.
+
+- Change pitch: nightcore style when on, same pitch when off.
+- Fixed OD / HP: same OD and HP on every rate.
+- Difficulty name: `{diff}` is the original name, `{rate}` is the rate. There are presets.
+- Cut audio after the last note: keeps the file small.
+
+The same tab can convert note types, on its own or together with a rate:
+
+- LN → Notes: long notes become normal notes (only the head, head and tail, or a stream along the hold).
+- Notes → LN: notes become long notes that last until the next note in the column. Gap sets how early they end.
+
+## Preview
+
+Preview notes plays the map with your osu! skin, at the rate you picked. Space plays and pauses, the arrow keys seek, F3 and F4 change scroll speed.
+
+### Cutting a section
+
+<img src="docs/screenshot-section.png" alt="Section cutter in the preview" width="360" align="right">
+
+To practise one part of a map:
+
+1. Go to where it starts and press Start (or `[`).
+2. Go to where it ends and press End (or `]`).
+3. Loop section replays just that part.
+4. Cut section saves it as its own difficulty, for example `Insane (1:05-1:40)`.
+
+In osu!, hit Skip to jump to it.
+
+<br clear="right">
+
+## Pack
+
+Puts several maps into one beatmap set, each at whatever rate you want.
+
+![Pack tab](docs/screenshot-pack.png)
+
+Double-click maps in the list to add them, set the rates, name the pack and press Build Pack. Compress backgrounds makes it smaller.
+
+## Marathon
+
+Joins several maps into one long map with breaks in between and a collage as the background.
+
+![Marathon tab](docs/screenshot-marathon.png)
+
+Double-click maps to add them (same key count only). Set a rate and a break for each song, or use Break for all. Drag a tile by its title bar to change the order, drag the picture to move it. Name it and press Build Marathon.
+
+- Trim long intros & outros: cuts the silence at the start and end of each song.
+- End each song right at its last note: no gap after the last note.
+- Size tiles by song length: off means all tiles are the same size.
+
+Same name with a different difficulty name adds another difficulty to the same marathon. If that difficulty already exists, you get an Overwrite button.
+
+## StepMania
+
+Converts between osu!mania and StepMania (`.sm`, `.ssc`), one chart or a whole folder. Anything that doesn't convert exactly shows up in the log.
+
+![StepMania tab](docs/screenshot-stepmania.png)
+
+## Compact mode
+
+A small window with just the rate controls.
+
+<p align="center"><img src="docs/screenshot-compact.png" alt="Compact mode" width="280"></p>
+
+## FAQ
+
+**The map isn't showing up in osu!**
+Check that Send to osu! right away is on. If osu! was closed, it's imported when you open it. F5 in song select also works.
+
+**Where do the files go?**
+Rates, cuts and LN versions go into the original map's folder. Packs and marathons get their own folder called `Various Artists - <name>`.
+
+**Can I upload these?**
+No, they're edits of other people's maps. Keep them for practice.
+
+## Building
+
+C# / .NET 8 with Avalonia. The code is in [`v2/`](v2).
+
+You need the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0). [MSYS2](https://www.msys2.org/) for building FFmpeg, [Inno Setup 6](https://jrsoftware.org/isdl.php) for the installer.
 
 ```sh
-git tag v1.6.0
-git push origin v1.6.0
+# MSYS2 UCRT64 shell, once
+pacman -S --needed make diffutils mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-nasm mingw-w64-ucrt-x86_64-pkgconf
+./build_ffmpeg.sh
 ```
 
-The tag sets the installer version (`v1.6.0` → `1.6.0`). To get the files
-without publishing, run the workflow from the repository's **Actions** tab and
-download them from the run's artifacts.
+```powershell
+.\v2\publish-win-x64.ps1                                          # tests + exe in v2\dist\win-x64
+& "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" v2\installer.iss   # installer
+```
 
-The installer is unsigned and installs per user. Keep the whole
-`dist/jatotrainer` folder together for a portable build. For Python development,
-run `python -m pip install -r requirements.txt` and `python jatotrainer.py`.
+Run from source with `dotnet run --project v2/src/Jatotrainer.App`, tests with `dotnet test v2/tests/Jatotrainer.Core.Tests`.
 
-The combined distribution is GPLv3 or later. Historical MIT notices and
-third-party licenses are retained; see `THIRD_PARTY.md`.
+Pushing a `v*` tag builds everything on GitHub Actions and publishes a release.
+
+## License
+
+GPL-3.0-or-later, see [LICENSE](LICENSE). Older MIT grants are in [JATOTRAINER-MIT-NOTICE.txt](JATOTRAINER-MIT-NOTICE.txt), third-party licenses in [THIRD_PARTY.md](THIRD_PARTY.md).

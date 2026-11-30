@@ -1,5 +1,6 @@
-# Builds the portable zip, the installer and the GPL source zip.
-# Push a tag like v1.6.0 to publish a GitHub Release; run it by hand to just get the files.
+# Builds jatotrainer v2 (C#): the installer, a portable zip and the GPL source zip.
+# Push a tag like v2.0.0 to publish a GitHub Release; run it by hand to just get the files.
+# The in-app updaters (v1 and v2) install the newest release's "*-Setup.exe", so a tag reaches every install.
 name: Build and release
 
 on:
@@ -25,17 +26,15 @@ jobs:
           else { $v = "0.0.0-dev.$env:GITHUB_RUN_NUMBER" }
           "value=$v" >> $env:GITHUB_OUTPUT
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "8.0.x"
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - uses: msys2/setup-msys2@v2
-        id: msys2
         with:
           msystem: UCRT64
           update: true
@@ -46,27 +45,25 @@ jobs:
             mingw-w64-ucrt-x86_64-nasm
             mingw-w64-ucrt-x86_64-pkgconf
 
-      - name: Build app (FFmpeg, osu! reader, PyInstaller)
-        shell: cmd
+      - name: Build the 3 MB audio-only FFmpeg
+        shell: msys2 {0}
         env:
-          JATO_MSYS2: ${{ steps.msys2.outputs.msys2-location }}
           JATO_BUILD_JOBS: "4"
-        run: call build.bat --no-pause
+        run: ./build_ffmpeg.sh
 
-      - name: Run tests against the built FFmpeg
+      - name: Test and publish the app (bundles build-tools/audio/ffmpeg.exe)
         shell: pwsh
-        env:
-          PYTHONUTF8: "1"
         run: |
-          $env:PATH = "$PWD\build-tools\audio;$env:PATH"
-          python -m unittest test_conversion test_generation test_ln_transform test_marathon test_osu_db test_osu_reader test_pack test_updater
+          # The updater compares GitHub's latest tag with this version, so it must match the tag.
+          $v = "${{ steps.version.outputs.value }}" -replace '-.*', ''
+          ./v2/publish-win-x64.ps1 -Version $v
 
       - name: Smoke-test the exe starts
         shell: pwsh
         run: |
-          $p = Start-Process dist\jatotrainer\jatotrainer.exe -PassThru
+          $p = Start-Process v2\dist\win-x64\Jatotrainer.App.exe -PassThru
           Start-Sleep -Seconds 10
-          if ($p.HasExited) { throw "jatotrainer.exe exited early with code $($p.ExitCode)" }
+          if ($p.HasExited) { throw "Jatotrainer.App.exe exited early with code $($p.ExitCode)" }
           Stop-Process -Id $p.Id -Force
 
       - name: Build installer
@@ -74,14 +71,19 @@ jobs:
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; }
-          & $iscc "/DAppVersion=${{ steps.version.outputs.value }}" installer.iss
+          & $iscc "/DAppVersion=${{ steps.version.outputs.value }}" v2\installer.iss
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
       - name: Package portable zip and source zip
         shell: pwsh
         run: |
           $v = "${{ steps.version.outputs.value }}"
-          Compress-Archive -Path dist\jatotrainer -DestinationPath "installer-output\jatotrainer-$v-portable.zip"
+          $portable = "installer-output\portable\jatotrainer"
+          New-Item -ItemType Directory -Force $portable | Out-Null
+          Copy-Item v2\dist\win-x64\* $portable -Recurse
+          Rename-Item "$portable\Jatotrainer.App.exe" "jatotrainer.exe"
+          Compress-Archive -Path $portable -DestinationPath "installer-output\jatotrainer-$v-portable.zip"
+          Remove-Item installer-output\portable -Recurse -Force
           python source_release.py
           Rename-Item installer-output\jatotrainer-Setup.exe "jatotrainer-$v-Setup.exe"
           Rename-Item installer-output\jatotrainer-corresponding-source.zip "jatotrainer-$v-corresponding-source.zip"

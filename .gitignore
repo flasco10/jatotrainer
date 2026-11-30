@@ -184,3 +184,9 @@ cython_debug/
 #  refer to https://docs.cursor.com/context/ignore-files
 .cursorignore
 .cursorindexingignore
+
+# .NET v2 build outputs
+v2/**/bin/
+v2/**/obj/
+*.nupkg
+*.snupkg

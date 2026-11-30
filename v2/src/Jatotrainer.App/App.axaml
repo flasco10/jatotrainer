@@ -1,0 +1,291 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="using:Jatotrainer.App.Controls"
+             x:Class="Jatotrainer.App.App"
+             RequestedThemeVariant="Dark">
+  <Application.Resources>
+    <FontFamily x:Key="PoppinsFont">avares://Jatotrainer.App/Assets#Poppins</FontFamily>
+    <SolidColorBrush x:Key="BgMainBrush">#080a12</SolidColorBrush>
+    <SolidColorBrush x:Key="BgPanelBrush">#0f1320</SolidColorBrush>
+    <SolidColorBrush x:Key="BgHeaderBrush">#0c101b</SolidColorBrush>
+    <SolidColorBrush x:Key="BgControlBrush">#171c2c</SolidColorBrush>
+    <SolidColorBrush x:Key="BorderBrushSubtle">#22283a</SolidColorBrush>
+    <SolidColorBrush x:Key="AccentBrush">#4387ff</SolidColorBrush>
+    <SolidColorBrush x:Key="AccentHoverBrush">#6576ef</SolidColorBrush>
+    <SolidColorBrush x:Key="GoldFillBrush">#b88925</SolidColorBrush>
+    <SolidColorBrush x:Key="GoldBorderBrush">#efd17a</SolidColorBrush>
+    <SolidColorBrush x:Key="MutedTextBrush">#8992a6</SolidColorBrush>
+
+    <!-- Fluent's dropdown and text box colours, retuned to the app's navy theme. -->
+    <SolidColorBrush x:Key="ComboBoxBackground">#171c2c</SolidColorBrush>
+    <SolidColorBrush x:Key="ComboBoxBackgroundPointerOver">#202b40</SolidColorBrush>
+    <SolidColorBrush x:Key="ComboBoxBackgroundPressed">#242d45</SolidColorBrush>
+    <SolidColorBrush x:Key="ComboBoxBackgroundFocused">#171c2c</SolidColorBrush>
+    <SolidColorBrush x:Key="ComboBoxBorderBrush">#293147</SolidColorBrush>
+    <SolidColorBrush x:Key="ComboBoxBorderBrushPointerOver">#3a4560</SolidColorBrush>
+    <SolidColorBrush x:Key="ComboBoxBorderBrushPressed">#4387ff</SolidColorBrush>
+    <SolidColorBrush x:Key="ComboBoxDropDownGlyphForeground">#8992a6</SolidColorBrush>
+    <SolidColorBrush x:Key="ComboBoxDropDownBackground">#121828</SolidColorBrush>
+    <SolidColorBrush x:Key="ComboBoxDropDownBorderBrush">#293147</SolidColorBrush>
+    <SolidColorBrush x:Key="ComboBoxPlaceHolderForeground">#8992a6</SolidColorBrush>
+    <SolidColorBrush x:Key="ComboBoxItemBackgroundPointerOver">#202b40</SolidColorBrush>
+    <SolidColorBrush x:Key="ComboBoxItemBackgroundPressed">#242d45</SolidColorBrush>
+    <SolidColorBrush x:Key="ComboBoxItemBackgroundSelected">#24407a</SolidColorBrush>
+    <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedPointerOver">#2c4d90</SolidColorBrush>
+    <SolidColorBrush x:Key="TextControlBackground">#171c2c</SolidColorBrush>
+    <SolidColorBrush x:Key="TextControlBackgroundPointerOver">#1c2234</SolidColorBrush>
+    <SolidColorBrush x:Key="TextControlBackgroundFocused">#121828</SolidColorBrush>
+    <SolidColorBrush x:Key="TextControlBorderBrush">#293147</SolidColorBrush>
+    <SolidColorBrush x:Key="TextControlBorderBrushPointerOver">#3a4560</SolidColorBrush>
+    <SolidColorBrush x:Key="TextControlBorderBrushFocused">#4387ff</SolidColorBrush>
+    <SolidColorBrush x:Key="TextControlPlaceholderForeground">#8992a6</SolidColorBrush>
+    <CornerRadius x:Key="OverlayCornerRadius">12</CornerRadius>
+    <!-- Rounding scale. Buttons and tags are pills; fields are 10; anything inside a panel is 14; panels are 20.
+         Something tucked tightly into a field (gap <= 6 px) uses the field radius minus the gap, so the curves stay parallel. -->
+    <CornerRadius x:Key="RadiusPill">999</CornerRadius>
+    <CornerRadius x:Key="RadiusPanel">20</CornerRadius>
+    <CornerRadius x:Key="RadiusCard">14</CornerRadius>
+    <CornerRadius x:Key="RadiusField">10</CornerRadius>
+    <CornerRadius x:Key="RadiusFieldItem">7</CornerRadius>
+    <CornerRadius x:Key="RadiusMenuItem">8</CornerRadius>
+    <controls:SortArrowConverter x:Key="SortArrow" />
+    <controls:ImageFillBrushConverter x:Key="ImageFill" />
+  </Application.Resources>
+
+  <Application.Styles>
+    <FluentTheme>
+      <!-- Use the app's blue, not the user's Windows accent colour, for selections, checkboxes and sliders. -->
+      <FluentTheme.Palettes>
+        <ColorPaletteResources x:Key="Dark" Accent="#4387ff" />
+      </FluentTheme.Palettes>
+    </FluentTheme>
+    <Style Selector="ComboBox">
+      <Setter Property="CornerRadius" Value="{StaticResource RadiusField}" />
+      <Setter Property="MinHeight" Value="32" />
+      <Setter Property="Padding" Value="12,5,8,5" />
+      <Setter Property="Foreground" Value="#eef2ff" />
+    </Style>
+    <Style Selector="ComboBoxItem">
+      <Setter Property="CornerRadius" Value="{StaticResource RadiusMenuItem}" />
+      <Setter Property="Margin" Value="4,1" />
+      <Setter Property="Padding" Value="10,6" />
+    </Style>
+    <Style Selector="TextBox">
+      <Setter Property="CornerRadius" Value="{StaticResource RadiusField}" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <!-- Multi-line boxes (logs) read from the top. -->
+    <Style Selector="TextBox[AcceptsReturn=True]">
+      <Setter Property="VerticalContentAlignment" Value="Top" />
+    </Style>
+    <!-- Small fields on queue cards: inputs, dropdown and checkbox share one 30 px row with centred text. -->
+    <Style Selector="TextBox.cardfield">
+      <Setter Property="MinHeight" Value="30" />
+      <Setter Property="Height" Value="30" />
+      <Setter Property="FontSize" Value="11.5" />
+      <Setter Property="Padding" Value="8,0" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="ComboBox.cardfield">
+      <Setter Property="MinHeight" Value="30" />
+      <Setter Property="Height" Value="30" />
+      <Setter Property="FontSize" Value="11.5" />
+      <Setter Property="Padding" Value="8,0,4,0" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="CheckBox.cardfield">
+      <Setter Property="MinHeight" Value="30" />
+      <Setter Property="Height" Value="30" />
+      <Setter Property="FontSize" Value="11.5" />
+      <Setter Property="VerticalAlignment" Value="Bottom" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <!-- List rows (chart library, queues): Field radius = list card 14 minus its 4 px inset. Segmented/menu items override below. -->
+    <Style Selector="ListBoxItem">
+      <Setter Property="CornerRadius" Value="{StaticResource RadiusField}" />
+    </Style>
+    <!-- A row of buttons for a short list of choices: a ListBox bound like the ComboBox it replaces. -->
+    <Style Selector="ListBox.segmented">
+      <!-- A list scrolls its selection into view; a button row can't scroll, so the request would jump the whole settings panel. -->
+      <Setter Property="AutoScrollToSelectedItem" Value="False" />
+      <Setter Property="Background" Value="#171c2c" />
+      <Setter Property="BorderBrush" Value="#293147" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="{StaticResource RadiusField}" />
+      <Setter Property="Padding" Value="3" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+      <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+      <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Disabled" />
+      <Setter Property="ItemsPanel">
+        <ItemsPanelTemplate>
+          <StackPanel Orientation="Horizontal" Spacing="2" />
+        </ItemsPanelTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="ListBox.segmented ListBoxItem">
+      <Setter Property="Padding" Value="11,4" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="CornerRadius" Value="{StaticResource RadiusFieldItem}" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Foreground" Value="#a8b2c5" />
+    </Style>
+    <Style Selector="ListBox.segmented ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#202b40" />
+      <Setter Property="Foreground" Value="#eef2ff" />
+    </Style>
+    <Style Selector="ListBox.segmented ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#4387ff" />
+      <Setter Property="Foreground" Value="White" />
+    </Style>
+    <Style Selector="ListBox.segmented ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#6576ef" />
+      <Setter Property="Foreground" Value="White" />
+    </Style>
+    <!-- Rate choices keep the rates' gold when selected, so the same rates never show in two colours. -->
+    <Style Selector="ListBox.rates ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#b88925" />
+      <Setter Property="Foreground" Value="White" />
+    </Style>
+    <Style Selector="ListBox.rates ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#d0a341" />
+      <Setter Property="Foreground" Value="White" />
+    </Style>
+    <!-- Clickable table column headers above the chart lists. -->
+    <Style Selector="Button.colhead">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="6,3" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="CornerRadius" Value="{StaticResource RadiusField}" />
+      <Setter Property="FontSize" Value="11.5" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="#94a3b8" />
+    </Style>
+    <Style Selector="Button.colhead:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="#202b40" />
+      <Setter Property="Foreground" Value="#eef2ff" />
+    </Style>
+    <Style Selector="Border.colheadbar">
+      <Setter Property="BorderBrush" Value="#22283a" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+      <Setter Property="Margin" Value="0,0,0,4" />
+      <Setter Property="Padding" Value="0,0,0,3" />
+    </Style>
+    <!-- Same look, used as a pop-up menu (Presets). -->
+    <Style Selector="ListBox.menu">
+      <Setter Property="AutoScrollToSelectedItem" Value="False" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="MinWidth" Value="200" />
+    </Style>
+    <Style Selector="ListBox.menu ListBoxItem">
+      <Setter Property="CornerRadius" Value="{StaticResource RadiusMenuItem}" />
+      <Setter Property="Padding" Value="10,6" />
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+    <Style Selector="ListBox.menu ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#202b40" />
+    </Style>
+    <Style Selector="Window">
+      <Setter Property="FontFamily" Value="{StaticResource PoppinsFont}" />
+      <Setter Property="Background" Value="{StaticResource BgMainBrush}" />
+      <Setter Property="Foreground" Value="#eef2ff" />
+    </Style>
+    <!-- Fluent leaves button content top-left; centre it everywhere (buttons that want left set it locally). -->
+    <Style Selector="Button">
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.subtle">
+      <Setter Property="Background" Value="#171c2c" />
+      <Setter Property="BorderBrush" Value="#293147" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Foreground" Value="#eef2ff" />
+      <Setter Property="CornerRadius" Value="{StaticResource RadiusPill}" />
+      <Setter Property="Padding" Value="12,6" />
+    </Style>
+    <Style Selector="ToggleButton.subtle">
+      <Setter Property="Background" Value="#171c2c" />
+      <Setter Property="BorderBrush" Value="#293147" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Foreground" Value="#eef2ff" />
+      <Setter Property="CornerRadius" Value="{StaticResource RadiusPill}" />
+    </Style>
+    <Style Selector="Button.subtle:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="#242d45" />
+    </Style>
+    <Style Selector="Button.primary">
+      <Setter Property="Background" Value="#4387ff" />
+      <Setter Property="BorderBrush" Value="#78a8ff" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Foreground" Value="White" />
+      <Setter Property="CornerRadius" Value="{StaticResource RadiusPill}" />
+      <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+    <Style Selector="Button.primary:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="#6576ef" />
+    </Style>
+    <Style Selector="Button.tab">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="#a8b2c5" />
+      <Setter Property="CornerRadius" Value="{StaticResource RadiusPill}" />
+      <Setter Property="Padding" Value="14,5" />
+      <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="Button.tab:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="#202b40" />
+    </Style>
+    <Style Selector="Button.tab.active">
+      <Setter Property="Background" Value="#4387ff" />
+      <Setter Property="Foreground" Value="White" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Button.tab.active:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="#6576ef" />
+    </Style>
+    <Style Selector="Button.chip">
+      <Setter Property="Background" Value="#2a2a36" />
+      <Setter Property="Foreground" Value="White" />
+      <Setter Property="CornerRadius" Value="{StaticResource RadiusField}" />
+      <Setter Property="Width" Value="54" />
+      <Setter Property="Height" Value="28" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.chip:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="#363646" />
+    </Style>
+    <Style Selector="Button.chip.selected">
+      <Setter Property="Background" Value="#b88925" />
+    </Style>
+    <Style Selector="Button.chip.selected:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="#d0a341" />
+    </Style>
+    <Style Selector="Border.section">
+      <Setter Property="Background" Value="#121828" />
+      <Setter Property="BorderBrush" Value="#1f2840" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="{StaticResource RadiusCard}" />
+      <Setter Property="Padding" Value="14,12" />
+    </Style>
+    <Style Selector="Border.summary">
+      <Setter Property="Background" Value="#101827" />
+      <Setter Property="BorderBrush" Value="#24324d" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="{StaticResource RadiusCard}" />
+      <Setter Property="Padding" Value="12,10" />
+    </Style>
+    <Style Selector="Border.queuecard">
+      <Setter Property="Background" Value="{StaticResource BgControlBrush}" />
+      <Setter Property="BorderBrush" Value="#243047" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="{StaticResource RadiusCard}" />
+      <Setter Property="Padding" Value="10,8" />
+    </Style>
+    <Style Selector="Border.queuecard.selected">
+      <Setter Property="Background" Value="#1a2236" />
+      <Setter Property="BorderBrush" Value="#f5a524" />
+      <Setter Property="BorderThickness" Value="1.5" />
+    </Style>
+  </Application.Styles>
+</Application>
