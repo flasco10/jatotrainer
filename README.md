@@ -75,6 +75,9 @@ Click **Preview notes** to see the map scroll by with its music, at the rate you
 
 ### Practise just the hard part (section cutter)
 
+<img src="docs/screenshot-section.png" alt="The preview with a section from 0:53.8 to 1:14.0 marked, Loop section on" width="360" align="right">
+
+
 Under the preview:
 1. Play or drag to where the hard part starts and click **Start** (or press `[`).
 2. Go to where it ends and click **End** (or press `]`).
@@ -83,9 +86,14 @@ Under the preview:
 
 In osu!, press **Skip** to jump straight to the section. You can also make rates of the cut section, like any other map.
 
+<br clear="right">
+
 ## Pack: several maps in one download
 
 A *pack* is a single set that holds many maps, handy for a practice list or for sharing.
+
+![Pack tab: four maps queued, each with its own rates](docs/screenshot-pack.png)
+
 
 1. Double-click maps on the left (or select them and click **+ Add selected**).
 2. Give each map its own rate if you want.
@@ -96,6 +104,9 @@ A *pack* is a single set that holds many maps, handy for a practice list or for 
 ## Marathon: songs back to back in one map
 
 A *marathon* joins several maps into one long map: one song after another, with no menu in between. Good for stamina and warm-ups.
+
+![Marathon tab: four songs with breaks, and the collage background above them](docs/screenshot-marathon.png)
+
 
 1. Double-click maps on the left to add them (they need the same key count).
 2. Set each song's **Rate** and **Break** (seconds of rest after it). **Break for all + Set all** fills every break at once.
@@ -113,9 +124,15 @@ To add another version of a marathon (a different song order, say), keep the sam
 
 Converts charts between osu!mania and StepMania (`.sm` / `.ssc`), one chart or a whole pack folder at a time. Anything that can't be converted exactly is listed in the log.
 
+![StepMania tab: osu!mania charts selected for export to .ssc](docs/screenshot-stepmania.png)
+
+
 ## Compact mode
 
 **Compact** (top right) shrinks jatotrainer into a small window that just makes rates, for keeping it open next to osu!.
+
+<p align="center"><img src="docs/screenshot-compact.png" alt="Compact mode window" width="280"></p>
+
 
 ## Common questions
 
