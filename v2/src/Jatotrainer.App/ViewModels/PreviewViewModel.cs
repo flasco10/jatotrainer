@@ -175,8 +175,18 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
         }
     }
 
+    // The skin ComboBox lives in the "Skin & speed" pop-up, created on first open; when it first binds it pushes null into
+    // SelectedSkin, which dropped the preview to the built-in default skin (and saved that). Ignore a null while skins exist.
+    partial void OnSelectedSkinChanged(SkinEntry? oldValue, SkinEntry? newValue)
+    {
+        if (newValue is null && oldValue is not null && Skins.Count > 0)
+            Dispatcher.UIThread.Post(() => SelectedSkin = oldValue);
+    }
+
     partial void OnSelectedSkinChanged(SkinEntry? value)
     {
+        if (value is null && Skins.Count > 0)
+            return;  // restored by the handler above; don't load or save the fallback skin
         if (value is not null && Skins.Contains(value) && !_suppressPrefsChanged)
             _userPickedSkin = true;
 
@@ -332,6 +342,10 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
         var prevFraction = !resetPosition && DurationMs > 1.0
             ? Math.Clamp(CurrentTimeMs / DurationMs, 0.0, 1.0)
             : 0.0;
+        // Changing rate / LN / pitch / compare rebuilds the same chart: keep playing at the same point of the song.
+        // _resumePending carries it across a rebuild that's superseded mid-load (two quick changes in a row).
+        var resumeAfterLoad = (IsPlaying || _resumePending) && !resetPosition;
+        _resumePending = resumeAfterLoad;
 
         Pause();
 
@@ -388,7 +402,12 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
 
         var targetPos = resetPosition ? 0.0 : prevFraction * DurationMs;
         Seek(targetPos);
+        _resumePending = false;
+        if (resumeAfterLoad && !IsPlaying)
+            TogglePlay();
     }
+
+    private bool _resumePending;
 
     private void ApplyEmptyState()
     {
