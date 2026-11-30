@@ -260,10 +260,21 @@ public sealed class OsuMemoryService : IDisposable
 
     public void Dispose()
     {
-        lock (_lock)
+        // Runs on app shutdown. The follow loop can be inside a long read holding _lock, and the vendored reader's own
+        // Dispose can wait on its osu!-watcher thread: either one blocked the UI thread forever (window closed, process
+        // alive, exe locked). So never wait long for the lock, and let the reader dispose in the background.
+        if (!Monitor.TryEnter(_lock, TimeSpan.FromMilliseconds(200)))
+            return;
+        try
         {
-            _reader?.Dispose();
+            var reader = _reader;
             _reader = null;
+            if (reader is not null)
+                ThreadPool.QueueUserWorkItem(_ => { try { reader.Dispose(); } catch { } });
+        }
+        finally
+        {
+            Monitor.Exit(_lock);
         }
     }
 }
