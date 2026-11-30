@@ -28,21 +28,31 @@ dotnet publish $appProj `
     --self-contained true `
     -p:PublishSingleFile=true `
     -p:IncludeNativeLibrariesForSelfExtract=true `
+    -p:EnableCompressionInSingleFile=true `
+    -p:DebugType=none `
     -o $outDir
 
 if ($LASTEXITCODE -ne 0) { throw "Publish failed ($LASTEXITCODE)" }
 
-# Bundle ffmpeg.exe alongside if available locally for portable distribution
+# Bundle ffmpeg.exe next to the app. Prefer the slim build from build_ffmpeg.sh, then v1's bundled copy, then PATH.
+$pathFfmpeg = (Get-Command ffmpeg.exe -ErrorAction SilentlyContinue).Source
 $ffmpegCandidates = @(
+    (Join-Path $repoRoot "build-tools\audio\ffmpeg.exe"),
+    (Join-Path $repoRoot "dist\jatotrainer\ffmpeg.exe"),
     (Join-Path $repoRoot "ffmpeg.exe"),
-    (Join-Path $repoRoot "build-tools\ffmpeg.exe")
-)
+    $pathFfmpeg
+) | Where-Object { $_ }
+$bundled = $false
 foreach ($ff in $ffmpegCandidates) {
     if (Test-Path $ff) {
         Copy-Item $ff (Join-Path $outDir "ffmpeg.exe") -Force
         Write-Host "Bundled ffmpeg.exe from $ff"
+        $bundled = $true
         break
     }
+}
+if (-not $bundled) {
+    Write-Warning "No ffmpeg.exe found: this build can't make rate audio until the user installs FFmpeg."
 }
 
 Write-Host "Done -> $outDir"
