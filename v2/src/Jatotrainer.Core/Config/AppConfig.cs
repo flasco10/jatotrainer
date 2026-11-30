@@ -19,6 +19,7 @@ public sealed class AppConfig
     public bool HpOverrideEnabled { get; set; }
     public bool TrimRateAudio { get; set; } = true;
     public bool SendToOsu { get; set; } = true;
+    public bool DisableUpdateCheck { get; set; }  // set by hand in the config file to stop the launch-time check
     /// <summary>Last normal (not maximised) window: x, y in screen pixels; width, height in DIPs.</summary>
     public int[]? WindowRect { get; set; }
     public bool WindowMaximized { get; set; }
@@ -122,6 +123,22 @@ public static class ConfigStore
 
 public static class ShellHelper
 {
+    /// <summary>Opens an http(s) link in the default browser.</summary>
+    public static bool OpenUrl(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+            return false;
+        try
+        {
+            Process.Start(new ProcessStartInfo { FileName = uri.AbsoluteUri, UseShellExecute = true });
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     public static bool OpenFolder(string? path)
     {
         if (string.IsNullOrWhiteSpace(path))

@@ -45,6 +45,19 @@
           <Border Background="#15243e" CornerRadius="{StaticResource RadiusPill}" Padding="10,4" VerticalAlignment="Center">
             <TextBlock Text="{Binding VersionBadge}" Foreground="#8eb6ff" FontSize="11" />
           </Border>
+          <!-- Shown only when GitHub has a newer release; the pop-up confirms before anything is downloaded. -->
+          <Button Classes="primary" Content="{Binding UpdateButtonText}" IsVisible="{Binding HasUpdate}"
+                  IsEnabled="{Binding !IsUpdating}" Padding="12,4" VerticalAlignment="Center">
+            <Button.Flyout>
+              <Flyout Placement="BottomEdgeAlignedLeft">
+                <StackPanel Spacing="10" MaxWidth="320">
+                  <TextBlock Text="{Binding UpdateConfirmText}" TextWrapping="Wrap" FontSize="12.5" />
+                  <Button Classes="primary" Content="{Binding UpdateActionText}" Command="{Binding InstallUpdateCommand}"
+                          HorizontalAlignment="Right" Padding="14,6" />
+                </StackPanel>
+              </Flyout>
+            </Button.Flyout>
+          </Button>
         </StackPanel>
 
         <StackPanel Grid.Row="0" Grid.Column="3" Orientation="Horizontal" Spacing="8"
