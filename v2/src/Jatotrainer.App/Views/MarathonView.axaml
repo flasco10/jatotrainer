@@ -286,6 +286,8 @@
               <TextBlock Text="{Binding Gap}" FontSize="11.5" Foreground="#cbd5e1" VerticalAlignment="Center" />
             </StackPanel>
 
+            <CheckBox Content="Size tiles by song length (longer song, wider tile)" IsChecked="{Binding SizeTilesByLength}" FontSize="12" />
+
             <CheckBox Content="Trim long intros &amp; outros (2s lead / 1s tail)" IsChecked="{Binding Trim}" FontSize="12" />
             <CheckBox Content="End each song right at its last note (no 1s tail)" IsChecked="{Binding StopAtLastNote}"
                       IsEnabled="{Binding Trim}" FontSize="12" Margin="24,-4,0,0" />

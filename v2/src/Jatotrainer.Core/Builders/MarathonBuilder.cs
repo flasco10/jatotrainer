@@ -42,6 +42,7 @@ public sealed class MarathonBuildRequest
     public int? PerRow { get; init; } = 4;
     public bool Trim { get; init; } = true;
     public bool StopAtLastNote { get; init; }  // with Trim: no tail after the last note
+    public bool SizeTilesByLength { get; init; }  // Auto weight: song length instead of equal tiles
 }
 
 public sealed record MarathonBuildResult(string DestinationFolder, List<int> SongOffsetsMs);
@@ -822,9 +823,11 @@ public static class MarathonBuilder
             });
 
             progress?.Report((0.9, "Building background…"));
-            var weights = prepared.All(p => p.Weight is not null)
-                ? prepared.Select(p => p.Weight!.Value).ToList()
-                : AutoWeights(spans.Select(s => (double)(s.Last - s.First)).ToList()).Select(w => (double)w).ToList();
+            // A typed weight wins per song; "Auto" songs are equal unless tiles are sized by length.
+            var auto = request.SizeTilesByLength
+                ? AutoWeights(spans.Select(s => (double)(s.Last - s.First)).ToList())
+                : Enumerable.Repeat(1, prepared.Count).ToList();
+            var weights = prepared.Select((p, i) => p.Weight ?? auto[i]).ToList();
 
             var rows = prepared.Select(p => p.Row).ToList();
             var rects = CollageLayout(weights, rows, CollageWidth, CollageHeight, request.Gap, request.PerRow);

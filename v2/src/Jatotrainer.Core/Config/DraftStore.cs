@@ -53,6 +53,7 @@ public sealed class MarathonDraft
     public int Bitrate { get; set; } = 192;
     public bool Trim { get; set; } = true;
     public bool StopAtLastNote { get; set; }
+    public bool SizeTilesByLength { get; set; }
     public int Gap { get; set; } = 4;
     public int? PerRow { get; set; } = 4;
     public List<MarathonDraftEntry> Entries { get; set; } = new();
