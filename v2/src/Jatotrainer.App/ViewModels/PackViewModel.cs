@@ -40,10 +40,9 @@ public sealed partial class PackEntryItem : ObservableObject
     [ObservableProperty] private string _artistOverride;
     [ObservableProperty] private bool _pitch = true;
 
-    public string HeaderLine => $"{Index}. {Info.Artist} - {Info.Title}";
+    public string TitleLine => $"{Info.Artist} - {Info.Title}";
     public string MetaLine => $"{Info.Keys}K · {Info.Bpm} BPM · OD {Info.Od} · [{Info.Version}] · mapped by {Info.Creator}";
 
-    partial void OnIndexChanged(int value) => OnPropertyChanged(nameof(HeaderLine));
     partial void OnRatesTextChanged(string value) => _onChanged();
     partial void OnDiffnameChanged(string value) => _onChanged();
     partial void OnArtistOverrideChanged(string value) => _onChanged();

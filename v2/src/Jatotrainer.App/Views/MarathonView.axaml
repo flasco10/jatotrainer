@@ -111,11 +111,11 @@
             <Button Grid.Column="3" Classes="subtle" Content="Reset"
                     Command="{Binding ResetSelectedTileBackgroundCommand}"
                     Padding="10,4" FontSize="11.5" />
-            <TextBlock Grid.Column="4" Margin="8,0,2,0" Text="Drag tile to pan" FontSize="11"
+            <TextBlock Grid.Column="4" Margin="8,0,2,0" Text="Drag title bar to reorder · picture to pan" FontSize="11"
                        Foreground="#94a3b8" VerticalAlignment="Center" />
           </Grid>
 
-          <TextBlock Text="Click or drag any tile above to pan &amp; zoom its crop"
+          <TextBlock Text="Drag a tile by its title bar to reorder songs · drag the picture to pan its crop"
                      FontSize="11.5" Foreground="#94a3b8" HorizontalAlignment="Center"
                      IsVisible="{Binding HasNoSelectedTile}" />
         </StackPanel>
@@ -126,7 +126,7 @@
               BorderBrush="{StaticResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="{StaticResource RadiusPanel}" Padding="12">
         <Grid RowDefinitions="Auto,Auto,Auto,*">
           <Grid Grid.Row="0" Margin="0,0,0,6" ColumnDefinitions="*,Auto">
-            <TextBlock Grid.Column="0" Text="Song sequence (click card or collage tile to edit)" FontSize="13.5" FontWeight="Bold" />
+            <TextBlock Grid.Column="0" Text="Song sequence" FontSize="13.5" FontWeight="Bold" />
             <Button Grid.Column="1" Classes="subtle" Content="Clear" Command="{Binding ClearQueueCommand}"
                     IsVisible="{Binding HasEntries}" Padding="10,4" />
           </Grid>
@@ -167,7 +167,17 @@
                           <Button Grid.Column="0" Classes="tab" Command="{Binding SelectCommand}"
                                   HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="2,0">
                             <StackPanel>
-                              <TextBlock Text="{Binding HeaderLine}" FontWeight="Bold" FontSize="12" TextTrimming="CharacterEllipsis" />
+                              <!-- Number as a fixed-width badge so titles line up (song 1 or song 12) and names starting with
+                                   symbols like "*namirin" don't read oddly after "1. ". -->
+                              <Grid ColumnDefinitions="Auto,*">
+                                <Border Grid.Column="0" MinWidth="22" Height="18" Margin="0,0,7,0" Padding="5,0"
+                                        CornerRadius="{StaticResource RadiusPill}" Background="#24324d" VerticalAlignment="Center">
+                                  <TextBlock Text="{Binding Index}" FontSize="10.5" FontWeight="SemiBold" Foreground="#cbd5e1"
+                                             HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                                <TextBlock Grid.Column="1" Text="{Binding TitleLine}" FontWeight="SemiBold" FontSize="12"
+                                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                              </Grid>
                               <TextBlock Text="{Binding MetaLine}" FontSize="10.5" Foreground="#94a3b8" TextTrimming="CharacterEllipsis" />
                             </StackPanel>
                           </Button>

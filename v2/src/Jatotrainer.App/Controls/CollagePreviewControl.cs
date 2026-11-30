@@ -29,6 +29,10 @@ public sealed class CollagePreviewControl : Control
     private int _dragTileIndex = -1;
     private Point _dragStartPoint;
     private CropFocus _dragStartFocus;
+    // Grabbing a tile by its title bar moves the song; grabbing the picture pans the crop.
+    private int _moveFromIndex = -1;
+    private int _moveTargetIndex = -1;
+    private const double BarHeight = 22;
 
     public IReadOnlyList<string?>? TilePaths
     {
@@ -62,6 +66,8 @@ public sealed class CollagePreviewControl : Control
 
     public event Action<int>? TileSelected;
     public event Action<int, double, double>? TileFocusDragged;
+    /// <summary>A tile dragged by its title bar and dropped on another: (from, to) song positions.</summary>
+    public event Action<int, int>? TileMoveRequested;
 
     static CollagePreviewControl()
     {
@@ -94,42 +100,70 @@ public sealed class CollagePreviewControl : Control
         return ((bounds.Width - w) * 0.5, (bounds.Height - h) * 0.5, scale);
     }
 
+    private (int Index, bool OnBar) HitTile(Point pos)
+    {
+        var rects = Rects;
+        if (rects is null)
+            return (-1, false);
+        var (left, top, scale) = ComputeViewport(Bounds.Size);
+        for (var i = 0; i < rects.Count; i++)
+        {
+            var r = rects[i];
+            var tileRect = new Rect(left + r.X * scale, top + r.Y * scale, r.Width * scale, r.Height * scale);
+            if (tileRect.Contains(pos))
+                return (i, pos.Y - tileRect.Y <= Math.Min(BarHeight, tileRect.Height / 2));
+        }
+        return (-1, false);
+    }
+
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
             return;
 
-        var rects = Rects;
-        if (rects is null || rects.Count == 0)
+        var pos = e.GetPosition(this);
+        var (i, onBar) = HitTile(pos);
+        if (i < 0)
             return;
 
-        var pos = e.GetPosition(this);
-        var (left, top, scale) = ComputeViewport(Bounds.Size);
-
-        for (var i = 0; i < rects.Count; i++)
+        TileSelected?.Invoke(i);
+        if (onBar)
         {
-            var r = rects[i];
-            var tileRect = new Rect(left + r.X * scale, top + r.Y * scale, r.Width * scale, r.Height * scale);
-            if (!tileRect.Contains(pos))
-                continue;
-
-            TileSelected?.Invoke(i);
+            _moveFromIndex = _moveTargetIndex = i;
+        }
+        else
+        {
             _dragTileIndex = i;
             _dragStartPoint = pos;
             var focuses = Focuses;
             _dragStartFocus = focuses is not null && i < focuses.Count ? focuses[i] : new CropFocus();
-            e.Pointer.Capture(this);
-            e.Handled = true;
-            return;
         }
+        e.Pointer.Capture(this);
+        e.Handled = true;
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
-        if (_dragTileIndex < 0)
+        if (_moveFromIndex >= 0)
+        {
+            var target = HitTile(e.GetPosition(this)).Index;
+            if (target != _moveTargetIndex)
+            {
+                _moveTargetIndex = target;
+                InvalidateVisual();
+            }
+            e.Handled = true;
             return;
+        }
+        if (_dragTileIndex < 0)
+        {
+            // Show what a press would do here: move (title bar) or pan (picture).
+            var (hover, onBar) = HitTile(e.GetPosition(this));
+            Cursor = hover < 0 ? Cursor.Default : onBar ? MoveCursor : PanCursor;
+            return;
+        }
 
         var rects = Rects;
         if (rects is null || _dragTileIndex >= rects.Count)
@@ -154,6 +188,17 @@ public sealed class CollagePreviewControl : Control
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
+        if (_moveFromIndex >= 0)
+        {
+            var (from, to) = (_moveFromIndex, _moveTargetIndex);
+            _moveFromIndex = _moveTargetIndex = -1;
+            e.Pointer.Capture(null);
+            e.Handled = true;
+            InvalidateVisual();
+            if (to >= 0 && to != from)
+                TileMoveRequested?.Invoke(from, to);
+            return;
+        }
         if (_dragTileIndex >= 0)
         {
             _dragTileIndex = -1;
@@ -231,15 +276,17 @@ public sealed class CollagePreviewControl : Control
                     new Typeface("Poppins", FontStyle.Normal, FontWeight.SemiBold),
                     10.5,
                     Brushes.White);
-                var pill = new Rect(dest.X + 4, dest.Y + 4, Math.Min(dest.Width - 8, ft.Width + 10), ft.Height + 4);
-                if (pill.Width > 12 && pill.Height > 10)
-                {
-                    context.DrawRectangle(BadgeBgBrush, null, pill, 4, 4);
-                    using (context.PushClip(pill))
-                        context.DrawText(ft, new Point(pill.X + 5, pill.Y + 2));
-                }
+                // Full-width title bar = the move handle (drag it onto another tile to reorder).
+                var bar = new Rect(dest.X, dest.Y, dest.Width, Math.Min(BarHeight, dest.Height / 2));
+                context.FillRectangle(BadgeBgBrush, bar);
+                using (context.PushClip(bar))
+                    context.DrawText(ft, new Point(bar.X + 6, bar.Y + (bar.Height - ft.Height) / 2));
 
-                if (i == SelectedIndex)
+                if (i == _moveFromIndex)
+                    context.FillRectangle(MovingTileBrush, dest);  // the tile being moved, dimmed
+                if (_moveFromIndex >= 0 && i == _moveTargetIndex && i != _moveFromIndex)
+                    context.DrawRectangle(null, MoveTargetPen, dest.Deflate(1.5));
+                else if (i == SelectedIndex)
                     context.DrawRectangle(null, SelectedTilePen, dest.Deflate(1.0));
             }
         }
@@ -294,4 +341,8 @@ public sealed class CollagePreviewControl : Control
     private static readonly IBrush BadgeBgBrush = new SolidColorBrush(Color.FromArgb(180, 15, 23, 42));
     private static readonly IBrush MutedBrush = new SolidColorBrush(Color.FromRgb(148, 163, 184));
     private static readonly Pen SelectedTilePen = new(new SolidColorBrush(Color.FromRgb(245, 165, 36)), 2.0);
+    private static readonly Pen MoveTargetPen = new(new SolidColorBrush(Color.FromRgb(67, 135, 255)), 3.0);
+    private static readonly IBrush MovingTileBrush = new SolidColorBrush(Color.FromArgb(140, 8, 10, 18));
+    private static readonly Cursor MoveCursor = new(StandardCursorType.Hand);
+    private static readonly Cursor PanCursor = new(StandardCursorType.SizeAll);
 }

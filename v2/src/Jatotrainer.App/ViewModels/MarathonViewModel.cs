@@ -56,10 +56,9 @@ public sealed partial class MarathonEntryItem : ObservableObject
     [ObservableProperty] private bool _isSelected;
 
     public string? EffectiveBackgroundPath => !string.IsNullOrWhiteSpace(CustomBackgroundPath) ? CustomBackgroundPath : OriginalBackgroundPath;
-    public string HeaderLine => $"{Index}. {Info.Artist} - {Info.Title}";
+    public string TitleLine => $"{Info.Artist} - {Info.Title}";
     public string MetaLine => $"{Info.Keys}K · {Info.Bpm} BPM · [{Info.Version}] · mapped by {Info.Creator}";
 
-    partial void OnIndexChanged(int value) => OnPropertyChanged(nameof(HeaderLine));
     partial void OnRateTextChanged(string value) => _onChanged();
     partial void OnPitchChanged(bool value) => _onChanged();
     partial void OnBreakAfterTextChanged(string value) => _onChanged();
@@ -455,6 +454,16 @@ public sealed partial class MarathonViewModel : ObservableObject
             SelectTile(idx - 1);
             SaveDraftNow();
         }
+    }
+
+    /// <summary>A collage tile dragged by its title bar onto another tile: move that song there (the rest shift along).</summary>
+    public void MoveEntry(int from, int to)
+    {
+        if (from == to || from < 0 || to < 0 || from >= Entries.Count || to >= Entries.Count)
+            return;
+        Entries.Move(from, to);
+        SelectTile(to);
+        SaveDraftNow();
     }
 
     private void MoveDown(MarathonEntryItem item)
