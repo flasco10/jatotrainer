@@ -5,84 +5,90 @@
         x:DataType="vm:MainViewModel"
         Title="jatotrainer"
         Icon="avares://Jatotrainer.App/Assets/jatotrainer.ico"
-        Width="310" Height="530"
-        MinWidth="300" MinHeight="500"
-        CanResize="False">
+        Width="320" SizeToContent="Height" CanResize="False">
 
-  <Grid RowDefinitions="*,Auto" Margin="12,10">
-    <StackPanel Grid.Row="0" Spacing="6">
-      <Grid ColumnDefinitions="Auto,*,Auto">
-        <Button Grid.Column="0" Classes="subtle" Content="←" Width="32" Height="28" Padding="0"
-                Command="{Binding ExitCompactCommand}" />
-        <TextBlock Grid.Column="1" Text="jatotrainer" FontSize="14" FontWeight="Bold"
-                   VerticalAlignment="Center" Margin="8,0" />
-        <Button Grid.Column="2" Classes="subtle" Content="Rescan" Height="28" Padding="10,2"
-                Command="{Binding ScanSongsCommand}" />
+  <!-- Height follows the content, so nothing is cut off at the bottom; one 8 px rhythm between rows. -->
+  <StackPanel Margin="14,12,14,14" Spacing="8">
+    <Grid ColumnDefinitions="Auto,*,Auto">
+      <Button Grid.Column="0" Classes="subtle" Content="←" Width="32" Height="28" Padding="0"
+              Command="{Binding ExitCompactCommand}" ToolTip.Tip="Back to the full window" />
+      <TextBlock Grid.Column="1" Text="jatotrainer" FontSize="14" FontWeight="Bold"
+                 VerticalAlignment="Center" Margin="10,0" />
+      <Button Grid.Column="2" Classes="subtle" Content="Rescan" Height="28" Padding="10,0"
+              Command="{Binding ScanSongsCommand}" />
+    </Grid>
+
+    <!-- Picture as the Background so it's painted inside the rounded corners (an Image child isn't clipped to them). -->
+    <Border CornerRadius="{StaticResource RadiusCard}" Height="74"
+            Background="{Binding CardBackground, Converter={StaticResource ImageFill}}">
+      <Grid>
+        <Border Background="#b8111727" CornerRadius="{StaticResource RadiusCard}" />
+        <StackPanel Margin="12,6" VerticalAlignment="Center" Spacing="1">
+          <TextBlock Text="{Binding CardTitle}" FontSize="12.5" FontWeight="Bold" Foreground="White" TextTrimming="CharacterEllipsis" />
+          <TextBlock FontSize="11" TextTrimming="CharacterEllipsis">
+            <Run Text="{Binding CardDifficulty}" Foreground="#8eb6ff" />
+            <Run Text="{Binding CardMapper}" Foreground="#a8b2c5" />
+          </TextBlock>
+        </StackPanel>
       </Grid>
+    </Border>
 
-      <!-- Picture as the Background so it's painted inside the rounded corners (an Image child isn't clipped to them). -->
-      <Border CornerRadius="{StaticResource RadiusCard}" Height="74"
-              Background="{Binding CardBackground, Converter={StaticResource ImageFill}}">
-        <Grid>
-          <Border Background="#b8111727" CornerRadius="{StaticResource RadiusCard}" />
-          <StackPanel Margin="10,6" VerticalAlignment="Center" Spacing="1">
-            <TextBlock Text="{Binding CardTitle}" FontSize="12" FontWeight="Bold" Foreground="White" TextTrimming="CharacterEllipsis" />
-            <TextBlock FontSize="11" TextTrimming="CharacterEllipsis">
-              <Run Text="{Binding CardDifficulty}" Foreground="#8eb6ff" />
-              <Run Text="{Binding CardMapper}" Foreground="#a8b2c5" />
-            </TextBlock>
-          </StackPanel>
-        </Grid>
-      </Border>
+    <TextBlock Text="{Binding CompactBpmSummary}" Foreground="#e6bc59" FontSize="11" FontWeight="Bold"
+               TextWrapping="Wrap" TextAlignment="Center" />
 
-      <TextBlock Text="{Binding CompactBpmSummary}" Foreground="#e6bc59" FontSize="11" FontWeight="Bold"
-                 TextWrapping="Wrap" TextAlignment="Center" />
+    <Grid ColumnDefinitions="40,*">
+      <TextBlock Grid.Column="0" Text="Rates" FontSize="12" VerticalAlignment="Center" />
+      <TextBox Grid.Column="1" Text="{Binding RatesText}" Height="30" />
+    </Grid>
 
-      <Grid ColumnDefinitions="Auto,*">
-        <TextBlock Grid.Column="0" Text="Rates" VerticalAlignment="Center" Margin="0,0,8,0" />
-        <TextBox Grid.Column="1" Text="{Binding RatesText}" Height="28" />
-      </Grid>
+    <!-- Five equal columns that fill the width, so every row of chips lines up edge to edge. -->
+    <ItemsControl ItemsSource="{Binding CompactChips}" Margin="-2">
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate>
+          <UniformGrid Columns="5" />
+        </ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="vm:RateChipItem">
+          <Button Classes="chip" Classes.selected="{Binding IsSelected}" Height="26" Margin="2"
+                  HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="0"
+                  FontSize="10.5" Content="{Binding RateText}" Command="{Binding ToggleCommand}" />
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
 
-      <ItemsControl ItemsSource="{Binding CompactChips}">
-        <ItemsControl.ItemsPanel>
-          <ItemsPanelTemplate>
-            <WrapPanel Orientation="Horizontal" />
-          </ItemsPanelTemplate>
-        </ItemsControl.ItemsPanel>
-        <ItemsControl.ItemTemplate>
-          <DataTemplate x:DataType="vm:RateChipItem">
-            <Button Classes="chip" Classes.selected="{Binding IsSelected}" Width="50" Height="24"
-                    FontSize="10" Content="{Binding RateText}" Command="{Binding ToggleCommand}" Margin="0,0,4,4" />
-          </DataTemplate>
-        </ItemsControl.ItemTemplate>
-      </ItemsControl>
+    <Grid ColumnDefinitions="*,48,Auto">
+      <Slider Grid.Column="0" Minimum="0.5" Maximum="2.0" TickFrequency="0.01" IsSnapToTickEnabled="True"
+              Value="{Binding RateSliderValue}" VerticalAlignment="Center" />
+      <TextBlock Grid.Column="1" Text="{Binding CompactSliderText}" Foreground="#e6bc59" FontSize="11.5" FontWeight="Bold"
+                 VerticalAlignment="Center" TextAlignment="Center" />
+      <Button Grid.Column="2" Classes="subtle" Content="Add" Height="28" Padding="12,0"
+              Command="{Binding AddSliderRateCommand}" />
+    </Grid>
 
-      <Grid ColumnDefinitions="*,Auto,Auto">
-        <Slider Grid.Column="0" Minimum="0.5" Maximum="2.0" TickFrequency="0.01" IsSnapToTickEnabled="True"
-                Value="{Binding RateSliderValue}" VerticalAlignment="Center" />
-        <TextBlock Grid.Column="1" Text="{Binding RateSliderValue, StringFormat={}{0:0.00}×}"
-                   Foreground="#e6bc59" FontSize="11" VerticalAlignment="Center" Margin="6,0" />
-        <Button Grid.Column="2" Classes="subtle" Content="Add" Height="26" Padding="8,2"
-                Command="{Binding AddSliderRateCommand}" />
-      </Grid>
+    <!-- Label, slider, value on one line each. -->
+    <Grid ColumnDefinitions="40,*,40" RowDefinitions="40,40">
+      <TextBlock Grid.Row="0" Grid.Column="0" Text="OD" FontSize="12" VerticalAlignment="Center" />
+      <Slider Grid.Row="0" Grid.Column="1" Minimum="0" Maximum="10" TickFrequency="0.1" IsSnapToTickEnabled="True"
+              Value="{Binding CompactOd}" VerticalAlignment="Center" />
+      <TextBlock Grid.Row="0" Grid.Column="2" Text="{Binding CompactOdText}" FontSize="12" FontWeight="Bold"
+                 VerticalAlignment="Center" TextAlignment="Right" />
+      <TextBlock Grid.Row="1" Grid.Column="0" Text="HP" FontSize="12" VerticalAlignment="Center" />
+      <Slider Grid.Row="1" Grid.Column="1" Minimum="0" Maximum="10" TickFrequency="0.1" IsSnapToTickEnabled="True"
+              Value="{Binding CompactHp}" VerticalAlignment="Center" />
+      <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding CompactHpText}" FontSize="12" FontWeight="Bold"
+                 VerticalAlignment="Center" TextAlignment="Right" />
+    </Grid>
 
-      <TextBlock Text="{Binding CompactOd, StringFormat={}OD  {0:0.#}}" FontSize="11" />
-      <Slider Minimum="0" Maximum="10" TickFrequency="0.1" IsSnapToTickEnabled="True" Value="{Binding CompactOd}" />
+    <Button Classes="subtle" Content="{Binding CompactPitchLabel}" Height="30" HorizontalAlignment="Stretch"
+            HorizontalContentAlignment="Center" Command="{Binding ToggleCompactPitchCommand}" />
 
-      <TextBlock Text="{Binding CompactHp, StringFormat={}HP  {0:0.#}}" FontSize="11" />
-      <Slider Minimum="0" Maximum="10" TickFrequency="0.1" IsSnapToTickEnabled="True" Value="{Binding CompactHp}" />
+    <Button Classes="primary" Height="40" HorizontalAlignment="Stretch" Margin="0,2,0,0"
+            HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+            Content="Create map" Command="{Binding CreateRatesCommand}" />
+    <ProgressBar Minimum="0" Maximum="1" Value="{Binding ProgressValue}" Height="6" IsVisible="{Binding IsBusy}" />
 
-      <Button Classes="subtle" Content="{Binding CompactPitchLabel}" HorizontalAlignment="Stretch"
-              HorizontalContentAlignment="Center" Command="{Binding ToggleCompactPitchCommand}" />
-
-      <TextBlock Text="{Binding StatusText}" FontSize="10" Foreground="#94a3b8" TextTrimming="CharacterEllipsis" />
-    </StackPanel>
-
-    <StackPanel Grid.Row="1" Spacing="6" Margin="0,6,0,0">
-      <Button Classes="primary" Height="38" HorizontalAlignment="Stretch"
-              HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
-              Content="Create map" Command="{Binding CreateRatesCommand}" />
-      <ProgressBar Minimum="0" Maximum="1" Value="{Binding ProgressValue}" Height="7" IsVisible="{Binding IsBusy}" />
-    </StackPanel>
-  </Grid>
+    <TextBlock Text="{Binding StatusText}" FontSize="10.5" Foreground="#94a3b8" TextWrapping="Wrap" MaxHeight="44"
+               TextAlignment="Center" />
+  </StackPanel>
 </Window>

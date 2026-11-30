@@ -167,7 +167,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     [ObservableProperty] private string _ratesText = "1.1, 1.2, 1.3";
     [ObservableProperty] private string _ratesWarning = "";
-    [ObservableProperty] private double _rateSliderValue = 1.25;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CompactSliderText))] private double _rateSliderValue = 1.25;
     [ObservableProperty] private string _rateSliderLabel = "1.25×";
 
     [ObservableProperty] private string _formatText = RateBuilder.DefaultFormat;
@@ -190,8 +190,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _lnHintText = "";
     [ObservableProperty] private bool _is1xSelected;
 
-    [ObservableProperty] private double _compactOd = 8.0;
-    [ObservableProperty] private double _compactHp = 5.0;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CompactOdText))] private double _compactOd = 8.0;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CompactHpText))] private double _compactHp = 5.0;
+    // Always a dot for decimals (the window's own number formatting follows the PC's locale: "1,25").
+    public string CompactSliderText => $"{RateBuilder.FormatRate(RateSliderValue)}×";
+    public string CompactOdText => CompactOd.ToString("0.#", CultureInfo.InvariantCulture);
+    public string CompactHpText => CompactHp.ToString("0.#", CultureInfo.InvariantCulture);
     [ObservableProperty] private string _compactBpmSummary = "Base — BPM  →  New — BPM";
 
     [ObservableProperty] private double _progressValue;
