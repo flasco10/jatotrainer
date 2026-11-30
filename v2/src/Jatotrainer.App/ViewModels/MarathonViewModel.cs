@@ -112,7 +112,8 @@ public sealed partial class MarathonViewModel : ObservableObject
     [ObservableProperty] private bool _trim = true;
     [ObservableProperty] private bool _stopAtLastNote;
     [ObservableProperty] private bool _sizeTilesByLength;
-    [ObservableProperty] private bool _overwriteDifficulty;
+    [ObservableProperty] private bool _canOverwrite;  // shows the red Overwrite button after "already has this difficulty"
+    private bool _overwriteNext;
     [ObservableProperty] private string _breakAllText = "";
     [ObservableProperty] private int _gap = 4;
     [ObservableProperty] private string _selectedPerRowOption = "4";
@@ -274,13 +275,26 @@ public sealed partial class MarathonViewModel : ObservableObject
 
     [RelayCommand]
     private void SortBy(string column) => SelectedSortOption = ChartLibrarySorter.Toggle(SelectedSortOption, column);
+    [RelayCommand]
+    private async Task OverwriteMarathon()
+    {
+        _overwriteNext = true;
+        try { await BuildMarathonAsync(); }
+        finally { _overwriteNext = false; }
+    }
+
     partial void OnMarathonNameChanged(string value)
     {
+        CanOverwrite = false;
         OnPropertyChanged(nameof(OutputFolderPreview));
         SaveDraftNow();
     }
     partial void OnCreatorChanged(string value) => SaveDraftNow();
-    partial void OnVersionChanged(string value) => SaveDraftNow();
+    partial void OnVersionChanged(string value)
+    {
+        CanOverwrite = false;  // a different difficulty name no longer clashes
+        SaveDraftNow();
+    }
     partial void OnOdTextChanged(string value) => SaveDraftNow();
     partial void OnHpTextChanged(string value) => SaveDraftNow();
     partial void OnSelectedBitrateOptionChanged(string value) => SaveDraftNow();
@@ -746,6 +760,13 @@ public sealed partial class MarathonViewModel : ObservableObject
             return;
         }
 
+        if (string.IsNullOrWhiteSpace(MarathonName))
+        {
+            StatusText = "Type a marathon name first (Marathon name, top of the settings).";
+            return;
+        }
+
+        CanOverwrite = false;
         IsBusy = true;
         ShowResultCard = false;
         ProgressValue = 0;
@@ -804,7 +825,7 @@ public sealed partial class MarathonViewModel : ObservableObject
                 Trim = Trim,
                 StopAtLastNote = StopAtLastNote,
                 SizeTilesByLength = SizeTilesByLength,
-                Overwrite = OverwriteDifficulty
+                Overwrite = _overwriteNext
             };
 
             var progress = new Progress<(double Fraction, string Message)>(p =>
@@ -830,6 +851,12 @@ public sealed partial class MarathonViewModel : ObservableObject
             StatusText = $"Marathon created at {result.DestinationFolder}. {where}.";
             OnPropertyChanged(nameof(OutputFolderPreview));  // the set now exists: a rebuild would add a difficulty
             OnBuildCompleted?.Invoke();
+        }
+        catch (DifficultyExistsException ex)
+        {
+            ProgressLabel = "Already built";
+            StatusText = $"{ex.Message} Click Overwrite to replace it, or change the difficulty name.";
+            CanOverwrite = true;
         }
         catch (Exception ex)
         {

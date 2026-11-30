@@ -292,8 +292,6 @@
             <CheckBox Content="Trim long intros &amp; outros (2s lead / 1s tail)" IsChecked="{Binding Trim}" FontSize="12" />
             <CheckBox Content="End each song right at its last note (no 1s tail)" IsChecked="{Binding StopAtLastNote}"
                       IsEnabled="{Binding Trim}" FontSize="12" Margin="24,-4,0,0" />
-            <CheckBox Content="Replace this difficulty if it already exists" IsChecked="{Binding OverwriteDifficulty}" FontSize="12"
-                      ToolTip.Tip="Rebuilding the same marathon name and difficulty name replaces the old one (other difficulties in the set stay)" />
 
             <!-- Marathon Output Summary Card -->
             <Border Classes="summary" Margin="0,2,0,0">
@@ -310,9 +308,17 @@
         </ScrollViewer>
 
         <StackPanel Grid.Row="1" Spacing="8" Margin="0,6,0,0">
-          <Button Classes="primary" Height="42" HorizontalAlignment="Stretch"
-                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
-                  Content="{Binding BuildButtonLabel}" Command="{Binding BuildMarathonCommand}" />
+          <Grid ColumnDefinitions="*,Auto">
+            <Button Classes="primary" Height="42" HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                    Content="{Binding BuildButtonLabel}" Command="{Binding BuildMarathonCommand}" />
+            <!-- Appears only after a build found this difficulty already in the set. -->
+            <Button Grid.Column="1" Margin="8,0,0,0" Height="42" Padding="18,0" Content="Overwrite"
+                    Background="#dc2626" BorderBrush="#f87171" BorderThickness="1" Foreground="White" FontWeight="Bold"
+                    CornerRadius="{StaticResource RadiusPill}" IsVisible="{Binding CanOverwrite}"
+                    Command="{Binding OverwriteMarathonCommand}"
+                    ToolTip.Tip="Replace this difficulty (and its own audio and collage); other difficulties in the set stay" />
+          </Grid>
 
           <Border Background="{StaticResource BgMainBrush}" BorderBrush="#222c42" BorderThickness="1"
                   CornerRadius="{StaticResource RadiusCard}" Padding="10,7">
