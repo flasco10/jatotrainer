@@ -175,4 +175,87 @@ public sealed class MarathonBuilderTests : IDisposable
             ]
         }));
     }
+
+    private static string? RepoFfmpeg()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            var candidate = Path.Combine(dir.FullName, "build-tools", "audio", "ffmpeg.exe");
+            if (File.Exists(candidate))
+                return candidate;
+        }
+        return null;
+    }
+
+    [Fact]
+    public async Task BuildMarathonAsync_AddsNewDifficultyToExistingSet()
+    {
+        // Needs a real FFmpeg (build_ffmpeg.sh output); without one there's nothing to join, so skip.
+        var ffmpeg = RepoFfmpeg();
+        if (ffmpeg is null)
+            return;
+
+        var songsDir = Path.Combine(_tempDir, "Songs");
+        Directory.CreateDirectory(songsDir);
+        var src = Path.Combine(_tempDir, "src");
+        Directory.CreateDirectory(src);
+        var tone = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(ffmpeg,
+            ["-y", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=3", "-c:a", "pcm_s16le", Path.Combine(src, "a.wav")])
+            { UseShellExecute = false })!;
+        await tone.WaitForExitAsync();
+        Assert.Equal(0, tone.ExitCode);
+
+        string Map(string title)
+        {
+            var path = Path.Combine(src, $"{title}.osu");
+            File.WriteAllText(path, string.Join("\n",
+                "osu file format v14", "[General]", "AudioFilename: a.wav", "Mode: 3",
+                "[Metadata]", $"Title:{title}", "Artist:X", "[Difficulty]", "CircleSize:4",
+                "[TimingPoints]", "0,500,4,1,0,100,1,0",
+                "[HitObjects]", "64,192,500,1,0,0:0:0:0:", "192,192,2000,1,0,0:0:0:0:"));
+            return path;
+        }
+        var entries = new List<MarathonChartEntry> { new() { OsuPath = Map("A") }, new() { OsuPath = Map("B") } };
+        MarathonBuildRequest Request(string version) => new()
+        {
+            SongsDir = songsDir, Name = "Mix", Creator = "Jato", Version = version, FfmpegPath = ffmpeg, Entries = entries
+        };
+
+        var first = await MarathonBuilder.BuildMarathonAsync(Request("Easy"));
+        var second = await MarathonBuilder.BuildMarathonAsync(Request("Hard"));
+
+        Assert.Equal(first.DestinationFolder, second.DestinationFolder);
+        var files = Directory.GetFiles(first.DestinationFolder).Select(Path.GetFileName).ToList();
+        Assert.Equal(2, files.Count(f => f!.EndsWith(".osu")));
+        Assert.Contains("audio.mp3", files);
+        Assert.Contains("audio (Hard).mp3", files);
+        Assert.Contains("background (Hard).jpg", files);
+        var hard = File.ReadAllText(Directory.GetFiles(first.DestinationFolder, "*.osu").Single(f => f.EndsWith("[Hard].osu")));
+        Assert.Contains("AudioFilename: audio (Hard).mp3", hard);
+        Assert.Contains("\"background (Hard).jpg\"", hard);
+
+        // Same difficulty name again: refused, and nothing in the set changes.
+        await Assert.ThrowsAsync<ArgumentException>(() => MarathonBuilder.BuildMarathonAsync(Request("Hard")));
+        Assert.Equal(files.Count, Directory.GetFiles(first.DestinationFolder).Length);
+    }
+
+    [Fact]
+    public async Task BuildMarathonAsync_RefusesFolderNotMadeByJatotrainer()
+    {
+        var songsDir = Path.Combine(_tempDir, "Songs");
+        var other = Path.Combine(songsDir, "Various Artists - Mix");
+        Directory.CreateDirectory(other);
+        File.WriteAllText(Path.Combine(other, "x.osu"), "[Metadata]\nTags:someone else\n");
+        var ffmpegDummy = Path.Combine(_tempDir, "ffmpeg.exe");
+        File.WriteAllBytes(ffmpegDummy, [1]);
+        var map = Path.Combine(_tempDir, "m.osu");
+        File.WriteAllText(map, "[General]\nAudioFilename: a.mp3\nMode: 3\n[Difficulty]\nCircleSize:4\n[HitObjects]\n64,192,1000,1,0,0:0:0:0:");
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() => MarathonBuilder.BuildMarathonAsync(new MarathonBuildRequest
+        {
+            SongsDir = songsDir, Name = "Mix", Creator = "Jato", FfmpegPath = ffmpegDummy,
+            Entries = [new MarathonChartEntry { OsuPath = map }, new MarathonChartEntry { OsuPath = map }]
+        }));
+        Assert.Contains("wasn't made by jatotrainer", ex.Message);
+    }
 }

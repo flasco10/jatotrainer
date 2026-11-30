@@ -48,6 +48,19 @@ public sealed record MarathonBuildResult(string DestinationFolder, List<int> Son
 
 public static class MarathonBuilder
 {
+    // jatotrainer tags every marathon it writes, so a matching .osu marks the folder as ours.
+    internal static bool IsJatotrainerSet(string folder)
+        => Directory.EnumerateFiles(folder, "*.osu").Any(f =>
+            File.ReadLines(f).Any(l => l.StartsWith("Tags:", StringComparison.Ordinal) && l.Contains("jatotrainer", StringComparison.Ordinal)));
+
+    private static string FreeName(string folder, string stem, string ext)
+    {
+        var name = stem + ext;
+        for (var i = 2; File.Exists(Path.Combine(folder, name)); i++)
+            name = $"{stem} {i}{ext}";
+        return name;
+    }
+
     public const int CollageWidth = 1920;
     public const int CollageHeight = 1080;
     public const int SampleRate = 44100;
@@ -610,8 +623,28 @@ public static class MarathonBuilder
             throw new ArgumentException("Choose your osu! Songs folder.");
 
         var destination = Path.Combine(songsDir, folderName);
-        if (Directory.Exists(destination) || File.Exists(destination))
+        if (File.Exists(destination))
             throw new ArgumentException($"Folder already exists: {folderName}. Choose a new marathon name.");
+        // Same marathon name, new difficulty name: add it to the existing set, but only to a set jatotrainer made.
+        var addingToSet = Directory.Exists(destination);
+        if (addingToSet && !IsJatotrainerSet(destination))
+            throw new ArgumentException($"Folder already exists and wasn't made by jatotrainer: {folderName}. Choose a new marathon name.");
+
+        var rawStem = $"Various Artists - {PackBuilder.PlainTitle(name)} ({creator}) [{version}]";
+        var filename = RateBuilder.FitStem(
+            destination, rawStem, ".osu", maxStem: 180, fallbackPrefix: "marathon", fallbackSeed: rawStem) + ".osu";
+        if (addingToSet && File.Exists(Path.Combine(destination, filename)))
+            throw new ArgumentException($"This marathon already has a difficulty named [{version}]. Choose a different difficulty name.");
+
+        // Each difficulty has its own song order, so it needs its own audio and collage inside a shared folder.
+        var audioName = "audio.mp3";
+        var backgroundName = "background.jpg";
+        if (addingToSet)
+        {
+            var tag = RateBuilder.SafeName(version);
+            audioName = FreeName(destination, $"audio ({tag})", ".mp3");
+            backgroundName = FreeName(destination, $"background ({tag})", ".jpg");
+        }
 
         var prepared = new List<PreparedEntry>(request.Entries.Count);
         string? keys = null;
@@ -730,7 +763,7 @@ public static class MarathonBuilder
             await FfmpegService.EncodeAudioAsync(
                 request.FfmpegPath!,
                 marathonWav,
-                Path.Combine(stage, "audio.mp3"),
+                Path.Combine(stage, audioName),
                 1.0,
                 false,
                 request.Bitrate,
@@ -799,7 +832,7 @@ public static class MarathonBuilder
                 prepared.Select(p => p.BackgroundPath).ToList(),
                 rects,
                 prepared.Select(p => p.Focus).ToList(),
-                Path.Combine(stage, "background.jpg"));
+                Path.Combine(stage, backgroundName));
 
             var firstDoc = prepared[0].Doc;
             var preview = OsuFile.GetKv(firstDoc.GetSection("General"), "PreviewTime");
@@ -820,7 +853,7 @@ public static class MarathonBuilder
             var outSections = new List<OsuSection>
             {
                 new("General", [
-                    "AudioFilename: audio.mp3", "AudioLeadIn: 0", $"PreviewTime: {preview}", "Countdown: 0",
+                    $"AudioFilename: {audioName}", "AudioLeadIn: 0", $"PreviewTime: {preview}", "Countdown: 0",
                     "SampleSet: Normal", "StackLeniency: 0.7", "Mode: 3", "LetterboxInBreaks: 0",
                     "SpecialStyle: 0", "WidescreenStoryboard: 0"
                 ]),
@@ -842,7 +875,7 @@ public static class MarathonBuilder
                 ]),
                 new("Events", [
                     "//Background and Video events",
-                    "0,0,\"background.jpg\",0,0",
+                    $"0,0,\"{backgroundName}\",0,0",
                     "//Break Periods",
                     .. breaks
                 ]),
@@ -851,23 +884,29 @@ public static class MarathonBuilder
             };
 
             var outDoc = new OsuDocument("osu file format v14", outSections);
-            var rawStem = $"Various Artists - {PackBuilder.PlainTitle(name)} ({creator}) [{version}]";
-            var filename = RateBuilder.FitStem(
-                destination, rawStem, ".osu", maxStem: 180, fallbackPrefix: "marathon", fallbackSeed: rawStem) + ".osu";
             await File.WriteAllBytesAsync(Path.Combine(stage, filename), Encoding.UTF8.GetBytes(outDoc.Serialize()), ct);
 
-            if (Directory.Exists(destination))
+            if (!addingToSet && Directory.Exists(destination))
                 throw new ArgumentException($"Folder already exists: {folderName}. Choose a new marathon name.");
 
             Directory.CreateDirectory(destination);
+            var copied = new List<string>();
             try
             {
+                // Never overwrite: in an existing set every file name here is new.
                 foreach (var file in Directory.EnumerateFiles(stage))
-                    File.Copy(file, Path.Combine(destination, Path.GetFileName(file)), overwrite: true);
+                {
+                    var target = Path.Combine(destination, Path.GetFileName(file));
+                    File.Copy(file, target, overwrite: false);
+                    copied.Add(target);
+                }
             }
             catch
             {
-                try { Directory.Delete(destination, recursive: true); } catch { }
+                if (addingToSet)
+                    foreach (var f in copied) { try { File.Delete(f); } catch { } }
+                else
+                    try { Directory.Delete(destination, recursive: true); } catch { }
                 throw;
             }
 
