@@ -10,6 +10,7 @@ using Jatotrainer.Core.Config;
 using Jatotrainer.Core.Models;
 using Jatotrainer.Core.Osu;
 using Jatotrainer.Core.Transform;
+using Jatotrainer.Core.Update;
 
 namespace Jatotrainer.App.ViewModels;
 
@@ -47,7 +48,12 @@ public sealed partial class RateChipItem : ObservableObject
 public sealed partial class MainViewModel : ObservableObject, IDisposable
 {
     private const int ListLimit = 3000;
-    public const string AppVersion = "2.0.0";
+    // From <Version> in the csproj (the release build sets it from the git tag), without the "+commit" suffix.
+    public static readonly string AppVersion =
+        (System.Reflection.Assembly.GetExecutingAssembly()
+            .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion ?? "0.0.0")
+        .Split('+')[0];
 
     private readonly AppConfig _config;
     private readonly OsuMemoryService _memoryService = new();
@@ -262,6 +268,85 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         if (FollowOsu)
             StartFollowLoop();
+        if (!_config.DisableUpdateCheck)
+            _ = CheckForUpdateAsync();
+    }
+
+    // ---- Updates (same flow as v1: GitHub release -> verified Setup.exe -> silent install, app reopens) ----
+
+    [ObservableProperty] private UpdateInfo? _availableUpdate;
+    [ObservableProperty] private string _updateButtonText = "";
+    [ObservableProperty] private bool _isUpdating;
+    private bool _updateFailed;
+
+    /// <summary>Asks the window to close so the installer can replace the exe.</summary>
+    public Action? ExitForUpdate { get; set; }
+
+    public bool HasUpdate => AvailableUpdate is not null;
+    public string UpdateConfirmText => AvailableUpdate is not { } u
+        ? ""
+        : _updateFailed || !Updater.IsInstalled()
+            ? $"jatotrainer v{u.Version} is out. This copy can't update itself" + (_updateFailed ? " right now" : " (it wasn't installed with the installer)") + ", so get it from the download page."
+            : $"Download and install jatotrainer v{u.Version}{(u.Size > 0 ? $" ({u.Size / 1_000_000.0:0} MB)" : "")}? jatotrainer will close, update and reopen by itself.";
+    public string UpdateActionText => _updateFailed || !Updater.IsInstalled() ? "Open download page" : "Update now";
+
+    partial void OnAvailableUpdateChanged(UpdateInfo? value) => RefreshUpdateTexts();
+
+    private void RefreshUpdateTexts()
+    {
+        OnPropertyChanged(nameof(HasUpdate));
+        OnPropertyChanged(nameof(UpdateConfirmText));
+        OnPropertyChanged(nameof(UpdateActionText));
+        if (AvailableUpdate is { } u && !IsUpdating)
+            UpdateButtonText = $"Update to v{u.Version}";
+    }
+
+    private async Task CheckForUpdateAsync()
+    {
+        try
+        {
+            AvailableUpdate = await Updater.CheckAsync(AppVersion);
+        }
+        catch
+        {
+            // offline or rate-limited: just try again next launch
+        }
+    }
+
+    [RelayCommand]
+    private async Task InstallUpdate()
+    {
+        if (AvailableUpdate is not { } update || IsUpdating)
+            return;
+        if (_updateFailed || !Updater.IsInstalled())
+        {
+            // Portable copy (nothing to install over) or a failed download: the release page has the files.
+            ShellHelper.OpenUrl(update.Page);
+            return;
+        }
+        if (IsBusy)
+        {
+            StatusText = "Wait for the current job to finish, then update.";
+            return;
+        }
+
+        IsUpdating = true;
+        UpdateButtonText = "Downloading…";
+        try
+        {
+            var progress = new Progress<double>(f => UpdateButtonText = $"Downloading {f:P0}");
+            var path = await Updater.DownloadAsync(update, progress);
+            UpdateButtonText = "Installing…";
+            Updater.RunInstaller(path);
+            ExitForUpdate?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            IsUpdating = false;
+            _updateFailed = true;
+            StatusText = $"Update failed: {ex.Message} The download page has the new version.";
+            RefreshUpdateTexts();
+        }
     }
 
     partial void OnSongsDirChanged(string? value)

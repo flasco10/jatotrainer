@@ -73,6 +73,7 @@ public sealed partial class MainWindow : Window
         FitToScreen();
         RestoreWindow();
         vm.OpenCardPreviewWindow = OpenCardPreviewWindow;
+        vm.ExitForUpdate = Close;  // the installer waits for the app to close (CloseApplications), then reopens it
         SizeChanged += (_, e) => _vm.UpdateWindowWidth(e.NewSize.Width);
         Closing += (_, _) =>
         {

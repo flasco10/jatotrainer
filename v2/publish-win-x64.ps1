@@ -1,5 +1,7 @@
 param(
-    [switch]$SkipTests
+    [switch]$SkipTests,
+    # Release builds pass the tag's version (e.g. 2.0.1); the in-app updater compares it with GitHub's latest tag.
+    [string]$Version
 )
 
 $ErrorActionPreference = "Stop"
@@ -32,6 +34,7 @@ dotnet publish $appProj `
     -p:EnableCompressionInSingleFile=true `
     -p:PublishReadyToRun=true `
     -p:DebugType=none `
+    $(if ($Version) { "-p:Version=$Version" }) `
     -o $outDir
 
 if ($LASTEXITCODE -ne 0) { throw "Publish failed ($LASTEXITCODE)" }
