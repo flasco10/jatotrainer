@@ -295,6 +295,8 @@
                     <StackPanel Grid.Column="0" Spacing="5" Margin="0,2,8,0">
                       <CheckBox Content="Change pitch (nightcore / DT)" IsChecked="{Binding PitchEnabled}" FontSize="12" />
                       <CheckBox Content="Scale OD like DT/HT" IsChecked="{Binding ScaleOdEnabled}" FontSize="12" />
+                      <CheckBox Content="Cut audio after the last note" IsChecked="{Binding TrimRateAudio}" FontSize="12"
+                                ToolTip.Tip="Rate audio ends 3 s after the chart. Keeps sets under Bancho's upload size limit." />
                     </StackPanel>
                     <StackPanel Grid.Column="1" Spacing="6" Margin="8,2,0,0">
                       <StackPanel Orientation="Horizontal" Spacing="8">

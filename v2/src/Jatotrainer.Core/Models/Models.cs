@@ -149,5 +149,6 @@ public sealed record RateGenerationRequest(
     int Bitrate = 192,
     LnMode LnMode = LnMode.Off,
     LnDensity LnDensity = LnDensity.Head,
-    LnGap LnGap = LnGap.Beat1_4
+    LnGap LnGap = LnGap.Beat1_4,
+    bool TrimAudio = true
 );
