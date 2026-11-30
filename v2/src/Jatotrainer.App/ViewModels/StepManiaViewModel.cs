@@ -5,6 +5,7 @@ using System.Text;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Jatotrainer.Core.Builders;
+using Jatotrainer.Core.Osu;
 
 namespace Jatotrainer.App.ViewModels;
 
@@ -80,6 +81,9 @@ public sealed partial class StepManiaViewModel : ObservableObject
     public Func<Task<string?>>? BrowseFolderHandler { get; set; }
     public Func<bool, Task<string?>>? BrowseFileHandler { get; set; }
     public Action? OnSongsExportCompleted { get; set; }
+
+    /// <summary>Set by the main view model from the shared "send to osu!" setting.</summary>
+    public bool SendToOsu { get; set; } = true;
 
     public void UpdateContext(string? songsDir, string? ffmpegPath)
     {
@@ -331,6 +335,14 @@ public sealed partial class StepManiaViewModel : ObservableObject
                 ResultSubtitle = result.Failures.Count > 0
                     ? $"{result.Failures.Count} rejected · see log above"
                     : OutputPath;
+                // Exported .osz packages go straight to a running osu!stable (it imports each one at once).
+                if (IsSmToOsu && SendToOsu && result.Failures.Count == 0 && OsuImport.IsStableRunning(_songsDir))
+                {
+                    var sent = result.OutputPaths.Count(p => p.EndsWith(".osz", StringComparison.OrdinalIgnoreCase)
+                                                             && OsuImport.Send(p, _songsDir));
+                    if (sent > 0)
+                        ResultSubtitle = $"Sent {sent} package{(sent == 1 ? "" : "s")} to osu!";
+                }
                 ShowResultCard = true;
                 if (IsSmToOsu && string.Equals(OutputPath, _songsDir, StringComparison.OrdinalIgnoreCase))
                     OnSongsExportCompleted?.Invoke();

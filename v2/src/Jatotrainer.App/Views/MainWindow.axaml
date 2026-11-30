@@ -294,6 +294,8 @@
                     <StackPanel Grid.Column="0" Spacing="5" Margin="0,2,8,0">
                       <CheckBox Content="Change pitch (nightcore / DT)" IsChecked="{Binding PitchEnabled}" FontSize="12" />
                       <CheckBox Content="Scale OD like DT/HT" IsChecked="{Binding ScaleOdEnabled}" FontSize="12" />
+                      <CheckBox Content="Send to osu! right away (no F5)" IsChecked="{Binding SendToOsu}" FontSize="12"
+                                ToolTip.Tip="Hands new rates, packs and marathons to a running osu!stable as an .osz, so they appear without a rescan. Applies to every tab." />
                       <CheckBox Content="Cut audio after the last note" IsChecked="{Binding TrimRateAudio}" FontSize="12"
                                 ToolTip.Tip="Rate audio ends 3 s after the chart. Keeps sets under Bancho's upload size limit." />
                     </StackPanel>

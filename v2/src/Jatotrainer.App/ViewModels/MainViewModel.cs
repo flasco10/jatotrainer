@@ -105,6 +105,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _pitchEnabled = _config.Pitch;
         _scaleOdEnabled = _config.ScaleOd;
         _trimRateAudio = _config.TrimRateAudio;
+        _sendToOsu = _config.SendToOsu;
         _fixedOdEnabled = _config.OdOverrideEnabled;
         _fixedOdText = _config.OdOverride;
         _fixedHpEnabled = _config.HpOverrideEnabled;
@@ -165,6 +166,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _pitchEnabled = true;
     [ObservableProperty] private bool _scaleOdEnabled;
     [ObservableProperty] private bool _trimRateAudio = true;
+    // New sets / rates are zipped to an .osz and handed to a running osu!stable, so no F5 rescan is needed.
+    [ObservableProperty] private bool _sendToOsu = true;
     [ObservableProperty] private bool _fixedOdEnabled = true;
     [ObservableProperty] private string _fixedOdText = "8";
     [ObservableProperty] private bool _fixedHpEnabled;
@@ -309,6 +312,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void SyncBuildersContext()
     {
+        Pack.SendToOsu = Marathon.SendToOsu = StepMania.SendToOsu = SendToOsu;
         Pack.UpdateContext(SongsDir, FfmpegPath, _allMaps, SelectedMap);
         Marathon.UpdateContext(SongsDir, FfmpegPath, _allMaps, SelectedMap);
         StepMania.UpdateContext(SongsDir, FfmpegPath);
@@ -320,6 +324,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private void SortBy(string column) => SelectedSortOption = ChartLibrarySorter.Toggle(SelectedSortOption, column);
 
     partial void OnRatesTextChanged(string value) => RefreshDerivedOptions();
+    partial void OnSendToOsuChanged(bool value)
+    {
+        _config.SendToOsu = value;
+        ConfigStore.Save(_config);
+        SyncBuildersContext();
+    }
     partial void OnFormatTextChanged(string value) => RefreshDerivedOptions();
     partial void OnScaleOdEnabledChanged(bool value) => RefreshDerivedOptions();
     partial void OnFixedOdEnabledChanged(bool value) => RefreshDerivedOptions();
@@ -1022,10 +1032,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 ResultTitle = created > 0
                     ? $"Created {created} rate{(created == 1 ? "" : "s")}"
                     : $"All {reused} rate{(reused == 1 ? "" : "s")} already existed";
-                ResultSubtitle = $"{Path.GetFileName(folder)} · Press F5 in osu! song select";
+                // The set already exists in osu!: the .osz holds the whole set, so importing it updates the set in place.
+                var send = created > 0 && SendToOsu
+                    ? await Task.Run(() => OsuImport.SendFolder(folder, SongsDir))
+                    : OsuSendResult.Unavailable;
+                var where = OsuImport.Describe(send);
+                ResultSubtitle = $"{Path.GetFileName(folder)} · {where}";
                 ShowResultCard = true;
                 StatusText = created > 0
-                    ? $"Created {created}; already existed {reused}. Press F5 in osu! song select."
+                    ? $"Created {created}; already existed {reused}. {where}."
                     : $"All {reused} map(s) already exist; no new difficulty was added.";
             }
             else

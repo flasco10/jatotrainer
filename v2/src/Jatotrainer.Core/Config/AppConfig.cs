@@ -18,6 +18,7 @@ public sealed class AppConfig
     public string OdOverride { get; set; } = "8";
     public bool HpOverrideEnabled { get; set; }
     public bool TrimRateAudio { get; set; } = true;
+    public bool SendToOsu { get; set; } = true;
     public string HpOverride { get; set; } = "5";
     public int Bitrate { get; set; } = RateBuilder.DefaultBitrate;
     public LnMode LnMode { get; set; } = LnMode.Off;
