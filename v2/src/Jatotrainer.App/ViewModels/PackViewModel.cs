@@ -118,6 +118,7 @@ public sealed partial class PackViewModel : ObservableObject
     public string OutputFolderPreview => string.IsNullOrWhiteSpace(PackName)
         ? "Various Artists - (enter pack name)"
         : $"Various Artists - {PackName.Trim()}";
+    public string GlobalSelectedChipText => GlobalSelectedMap is { } m ? $"+ From osu!: {m.Title} [{m.Version}]" : "";
     public string GlobalSelectedTooltip => GlobalSelectedMap is { } m
         ? $"Add {m.ArtistTitle} [{m.Version}]"
         : "Select a chart in the Rates tab first";
@@ -162,6 +163,7 @@ public sealed partial class PackViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(HasGlobalSelectedMap));
         OnPropertyChanged(nameof(GlobalSelectedTooltip));
+        OnPropertyChanged(nameof(GlobalSelectedChipText));
         AddCurrentSelectionCommand.NotifyCanExecuteChanged();
     }
 

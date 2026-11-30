@@ -173,6 +173,7 @@ public sealed partial class MarathonViewModel : ObservableObject
         ? "Various Artists - (enter marathon name)"
         : $"Various Artists - {MarathonName.Trim()}";
 
+    public string GlobalSelectedChipText => GlobalSelectedMap is { } m ? $"+ From osu!: {m.Title} [{m.Version}]" : "";
     public string GlobalSelectedTooltip => GlobalSelectedMap is { } m
         ? $"Add {m.ArtistTitle} [{m.Version}]"
         : "Select a chart in the Rates tab first";
@@ -238,6 +239,7 @@ public sealed partial class MarathonViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(HasGlobalSelectedMap));
         OnPropertyChanged(nameof(GlobalSelectedTooltip));
+        OnPropertyChanged(nameof(GlobalSelectedChipText));
         AddCurrentSelectionCommand.NotifyCanExecuteChanged();
     }
 

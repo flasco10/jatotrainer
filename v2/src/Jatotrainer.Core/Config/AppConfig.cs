@@ -19,6 +19,9 @@ public sealed class AppConfig
     public bool HpOverrideEnabled { get; set; }
     public bool TrimRateAudio { get; set; } = true;
     public bool SendToOsu { get; set; } = true;
+    /// <summary>Last normal (not maximised) window: x, y in screen pixels; width, height in DIPs.</summary>
+    public int[]? WindowRect { get; set; }
+    public bool WindowMaximized { get; set; }
     public string HpOverride { get; set; } = "5";
     public int Bitrate { get; set; } = RateBuilder.DefaultBitrate;
     public LnMode LnMode { get; set; } = LnMode.Off;
