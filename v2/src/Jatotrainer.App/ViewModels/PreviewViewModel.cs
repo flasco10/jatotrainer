@@ -47,8 +47,6 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
     [ObservableProperty] private double _volume = 0.7;
     [ObservableProperty] private bool _isPlaying;
     [ObservableProperty] private bool _useTransformedPreview = true;
-    [ObservableProperty] private string _headerTitle = "Select a beatmap";
-    [ObservableProperty] private string _headerSubtitle = "Pick a chart in the library to preview it";
     [ObservableProperty] private string _statsText = "";
     [ObservableProperty] private string _audioStatus = "No chart";
     [ObservableProperty] private string _peakNpsLabel = "Peak 0.0 NPS";
@@ -359,8 +357,6 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
 
         Chart = built;
         ActiveSkin = OsuSkinLoader.LoadManiaSkin(SelectedSkin, built.Keys);
-        HeaderTitle = $"{map.Artist} — {map.Title}";
-        HeaderSubtitle = $"[{map.Version}] · mapped by {map.Creator}";
 
         var rateLabel = RateBuilder.FormatRate(effectiveRate);
         var lnTag = LnTransformer.ModeTag(effectiveLnMode, effectiveLnDensity, effectiveLnGap);
@@ -400,8 +396,6 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
         Chart = null;
         DurationMs = 1000.0;
         SetCurrentTimeFromTick(0.0);
-        HeaderTitle = "Select a beatmap";
-        HeaderSubtitle = "Pick a chart in the library to preview it";
         StatsText = "";
         PeakNpsLabel = "Peak 0.0";
         AudioStatus = "No chart";
