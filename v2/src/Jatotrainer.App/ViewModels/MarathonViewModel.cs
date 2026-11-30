@@ -111,6 +111,7 @@ public sealed partial class MarathonViewModel : ObservableObject
     [ObservableProperty] private string _selectedBitrateOption = "192 kbps";
     [ObservableProperty] private bool _trim = true;
     [ObservableProperty] private bool _stopAtLastNote;
+    [ObservableProperty] private bool _sizeTilesByLength;
     [ObservableProperty] private string _breakAllText = "";
     [ObservableProperty] private int _gap = 4;
     [ObservableProperty] private string _selectedPerRowOption = "4";
@@ -271,6 +272,12 @@ public sealed partial class MarathonViewModel : ObservableObject
     partial void OnSelectedBitrateOptionChanged(string value) => SaveDraftNow();
     partial void OnTrimChanged(bool value) => SaveDraftNow();
     partial void OnStopAtLastNoteChanged(bool value) => SaveDraftNow();
+
+    partial void OnSizeTilesByLengthChanged(bool value)
+    {
+        RebuildCollagePreview();
+        SaveDraftNow();
+    }
 
     // One break length for every song instead of typing it into each card.
     [RelayCommand]
@@ -557,7 +564,7 @@ public sealed partial class MarathonViewModel : ObservableObject
             return Math.Max(1000.0, e.BaseLengthMs / r);
         }).ToList();
 
-        var autoW = MarathonBuilder.AutoWeights(lengths);
+        var autoW = SizeTilesByLength ? MarathonBuilder.AutoWeights(lengths) : Enumerable.Repeat(1, lengths.Count).ToList();
         var weights = Entries.Select((e, i) =>
             double.TryParse(e.WeightText, NumberStyles.Float, CultureInfo.InvariantCulture, out var w) && w > 0
                 ? w
@@ -609,6 +616,7 @@ public sealed partial class MarathonViewModel : ObservableObject
                 SelectedBitrateOption = brStr;
             Trim = d.Trim;
             StopAtLastNote = d.StopAtLastNote;
+            SizeTilesByLength = d.SizeTilesByLength;
             Gap = d.Gap;
             SelectedPerRowOption = d.PerRow is int pr ? pr.ToString(CultureInfo.InvariantCulture) : "One row";
 
@@ -693,6 +701,7 @@ public sealed partial class MarathonViewModel : ObservableObject
             Bitrate = bitrate,
             Trim = Trim,
             StopAtLastNote = StopAtLastNote,
+            SizeTilesByLength = SizeTilesByLength,
             Gap = Gap,
             PerRow = perRow,
             Entries = Entries.Select(e => new MarathonDraftEntry
@@ -779,7 +788,8 @@ public sealed partial class MarathonViewModel : ObservableObject
                 Gap = Gap,
                 PerRow = perRow,
                 Trim = Trim,
-                StopAtLastNote = StopAtLastNote
+                StopAtLastNote = StopAtLastNote,
+                SizeTilesByLength = SizeTilesByLength
             };
 
             var progress = new Progress<(double Fraction, string Message)>(p =>
