@@ -1,4 +1,8 @@
-# jatotrainer
+<p align="center">
+  <img src="assets/logo.png" alt="jatotrainer logo" width="128">
+</p>
+
+<h1 align="center">jatotrainer</h1>
 
 **The all-in-one osu!mania practice tool: rate changer, marathon maker, pack maker and chart converter in one app.** (osu!stable, Windows)
 
