@@ -14,8 +14,8 @@ Pinned commit: 37f67c010dc51ecab8e550ab6325d6899272bc2c
 - Avalonia.Fonts.Inter 11.2.5 (MIT; the Inter font is SIL OFL 1.1)
 - CommunityToolkit.Mvvm 8.4.0 (MIT): https://github.com/CommunityToolkit/dotnet
 - NAudio 2.2.1 (MIT): https://github.com/naudio/NAudio
-- SixLabors.ImageSharp 3.1.12 (Six Labors Split License 1.0, Apache-2.0 terms
-  for open-source use): https://github.com/SixLabors/ImageSharp
+- SkiaSharp 2.88.9 (MIT), the image engine Avalonia already uses:
+  https://github.com/mono/SkiaSharp
 
 The Poppins font in assets is SIL OFL 1.1 (assets/OFL.txt).
 assets/licenses keeps the license texts of the Python libraries that v1

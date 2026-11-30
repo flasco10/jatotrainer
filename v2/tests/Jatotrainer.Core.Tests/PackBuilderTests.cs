@@ -1,9 +1,8 @@
 using Jatotrainer.Core.Builders;
 using Jatotrainer.Core.Models;
 using Jatotrainer.Core.Osu;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Formats.Png;
-using SixLabors.ImageSharp.PixelFormats;
+using Jatotrainer.Core.Imaging;
+using SkiaSharp;
 using Xunit;
 
 namespace Jatotrainer.Core.Tests;
@@ -43,8 +42,11 @@ public sealed class PackBuilderTests : IDisposable
         Directory.CreateDirectory(dir);
         File.WriteAllBytes(Path.Combine(dir, "audio.mp3"), [0x49, 0x44, 0x33, 1, 2, 3]);
 
-        using (var img = new Image<Rgba32>(16, 16, new Rgba32(120, 180, 240, 255)))
-            img.SaveAsPng(Path.Combine(dir, "bg.png"));
+        using (var img = new SKBitmap(16, 16))
+        {
+            img.Erase(new SKColor(120, 180, 240));
+            ImageFiles.SavePng(img, Path.Combine(dir, "bg.png"));
+        }
 
         var osuPath = Path.Combine(dir, $"{folderName}.osu");
         var evExtra = string.IsNullOrEmpty(extraEventLine) ? "" : extraEventLine + "\n";
@@ -99,7 +101,7 @@ public sealed class PackBuilderTests : IDisposable
     }
 
     [Fact]
-    public async Task BuildPackAsync_CreatesPack_Deduplicates8BitPngs_AndFormatsMetadata()
+    public async Task BuildPackAsync_CreatesPack_DeduplicatesCompressedBackgrounds_AndFormatsMetadata()
     {
         var (map1, _) = CreateSampleMap("map1", "Alpha", "Composer A");
         var (map2, _) = CreateSampleMap("map2", "Beta", "Composer B");
@@ -125,11 +127,15 @@ public sealed class PackBuilderTests : IDisposable
         Assert.Equal(2, result.ChartsCreated);
         Assert.True(Directory.Exists(result.DestinationFolder));
 
-        var pngs = Directory.GetFiles(result.DestinationFolder, "*.png");
-        Assert.Single(pngs); // Identical images deduplicated by SHA-256
+        Assert.Empty(Directory.GetFiles(result.DestinationFolder, "*.png"));
+        var jpgs = Directory.GetFiles(result.DestinationFolder, "*.jpg");
+        Assert.Single(jpgs); // Identical images deduplicated by SHA-256, compressed to JPEG
 
-        var info = Image.Identify(pngs[0]);
-        Assert.Equal(PngColorType.Palette, info.Metadata.GetPngMetadata().ColorType);
+        using (var codec = SKCodec.Create(jpgs[0]))
+        {
+            Assert.Equal(SKEncodedImageFormat.Jpeg, codec.EncodedFormat);
+            Assert.Equal(16, codec.Info.Width);
+        }
 
         var osuFiles = Directory.GetFiles(result.DestinationFolder, "*.osu").OrderBy(f => f).ToList();
         Assert.Equal(2, osuFiles.Count);
@@ -138,7 +144,7 @@ public sealed class PackBuilderTests : IDisposable
         Assert.Equal("Various Artists", OsuFile.GetKv(parsed.GetSection("Metadata"), "Artist"));
         Assert.Equal("Organizer", OsuFile.GetKv(parsed.GetSection("Metadata"), "Creator"));
         Assert.Equal("8.5", OsuFile.GetKv(parsed.GetSection("Difficulty"), "OverallDifficulty"));
-        Assert.Contains($"0,0,\"{Path.GetFileName(pngs[0])}\",0,0", parsed.GetSection("Events"));
+        Assert.Contains($"0,0,\"{Path.GetFileName(jpgs[0])}\",0,0", parsed.GetSection("Events"));
 
         // Destination already exists -> refuses to overwrite
         await Assert.ThrowsAsync<ArgumentException>(() => PackBuilder.BuildPackAsync(new PackBuildRequest

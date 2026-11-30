@@ -1,8 +1,8 @@
 using System.Buffers.Binary;
 using System.Text;
 using Jatotrainer.Core.Builders;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.PixelFormats;
+using Jatotrainer.Core.Imaging;
+using SkiaSharp;
 using Xunit;
 
 namespace Jatotrainer.Core.Tests;
@@ -89,8 +89,11 @@ public sealed class MarathonBuilderTests : IDisposable
         Assert.True(explicitRows[1].Y > explicitRows[0].Y);
 
         var imgPath = Path.Combine(_tempDir, "tile.png");
-        using (var img = new Image<Rgb24>(640, 360, new Rgb24(200, 90, 40)))
-            img.SaveAsPng(imgPath);
+        using (var img = new SKBitmap(640, 360))
+        {
+            img.Erase(new SKColor(200, 90, 40));
+            ImageFiles.SavePng(img, imgPath);
+        }
 
         var (cl, ct, cw, ch) = MarathonBuilder.ComputeCropBox(640, 360, 400, 400, new CropFocus(0.5, 0.5, 2.0));
         Assert.Equal(180.0, ch, 1);
@@ -101,9 +104,15 @@ public sealed class MarathonBuilderTests : IDisposable
         var rects = MarathonBuilder.CollageLayout([1, 1]);
         MarathonBuilder.RenderAndSaveCollage([imgPath, null], rects, null, outJpg);
 
-        var jpgInfo = Image.Identify(outJpg);
-        Assert.Equal(1920, jpgInfo.Width);
-        Assert.Equal(1080, jpgInfo.Height);
+        using var codec = SKCodec.Create(outJpg);
+        Assert.Equal(SKEncodedImageFormat.Jpeg, codec.EncodedFormat);
+        Assert.Equal(1920, codec.Info.Width);
+        Assert.Equal(1080, codec.Info.Height);
+        using var collage = SKBitmap.Decode(outJpg);
+        var tile = collage.GetPixel(rects[0].X + rects[0].Width / 2, rects[0].Y + rects[0].Height / 2);
+        Assert.InRange((int)tile.Red, 185, 215);   // the orange tile image landed in tile 1
+        var empty = collage.GetPixel(rects[1].X + rects[1].Width / 2, rects[1].Y + rects[1].Height / 2);
+        Assert.InRange((int)empty.Blue, 0x30, 0x4a); // tile 2 has no image: the dark placeholder
         Assert.True(new FileInfo(outJpg).Length <= MarathonBuilder.MaxBackgroundBytes);
     }
 

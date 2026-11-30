@@ -4,10 +4,8 @@ using System.Text;
 using Jatotrainer.Core.Audio;
 using Jatotrainer.Core.Osu;
 using Jatotrainer.Core.Transform;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Formats.Jpeg;
-using SixLabors.ImageSharp.PixelFormats;
-using SixLabors.ImageSharp.Processing;
+using Jatotrainer.Core.Imaging;
+using SkiaSharp;
 
 namespace Jatotrainer.Core.Builders;
 
@@ -238,7 +236,10 @@ public static class MarathonBuilder
         int width = CollageWidth,
         int height = CollageHeight)
     {
-        using var canvas = new Image<Rgb24>(width, height, Color.Black);
+        using var surface = SKSurface.Create(new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Opaque));
+        var canvas = surface.Canvas;
+        canvas.Clear(SKColors.Black);
+        using var paint = new SKPaint { FilterQuality = SKFilterQuality.High, IsAntialias = true };
 
         for (var i = 0; i < rects.Count; i++)
         {
@@ -251,23 +252,14 @@ public static class MarathonBuilder
             {
                 try
                 {
-                    using var src = Image.Load<Rgb24>(path);
+                    using var src = ImageFiles.Load(path);
                     var (cl, ct, cw, ch) = ComputeCropBox(src.Width, src.Height, rect.Width, rect.Height, focus);
                     var x = Math.Clamp((int)Math.Round(cl), 0, Math.Max(0, src.Width - 1));
                     var y = Math.Clamp((int)Math.Round(ct), 0, Math.Max(0, src.Height - 1));
                     var w = Math.Clamp((int)Math.Round(cw), 1, src.Width - x);
                     var h = Math.Clamp((int)Math.Round(ch), 1, src.Height - y);
 
-                    src.Mutate(ctx => ctx
-                        .Crop(new Rectangle(x, y, w, h))
-                        .Resize(new ResizeOptions
-                        {
-                            Size = new Size(rect.Width, rect.Height),
-                            Sampler = KnownResamplers.Lanczos3,
-                            Mode = ResizeMode.Stretch
-                        }));
-
-                    canvas.Mutate(ctx => ctx.DrawImage(src, new Point(rect.X, rect.Y), 1.0f));
+                    canvas.DrawBitmap(src, SKRect.Create(x, y, w, h), SKRect.Create(rect.X, rect.Y, rect.Width, rect.Height), paint);
                     drew = true;
                 }
                 catch
@@ -277,15 +269,16 @@ public static class MarathonBuilder
 
             if (!drew)
             {
-                using var placeholder = new Image<Rgb24>(rect.Width, rect.Height, new Rgb24(0x2a, 0x2f, 0x3d));
-                canvas.Mutate(ctx => ctx.DrawImage(placeholder, new Point(rect.X, rect.Y), 1.0f));
+                using var fill = new SKPaint { Color = new SKColor(0x2a, 0x2f, 0x3d) };
+                canvas.DrawRect(SKRect.Create(rect.X, rect.Y, rect.Width, rect.Height), fill);
             }
         }
 
         foreach (var quality in new[] { 92, 85, 78, 70, 60 })
         {
-            canvas.Save(outputJpegPath, new JpegEncoder { Quality = quality });
-            if (new FileInfo(outputJpegPath).Length <= MaxBackgroundBytes)
+            var jpeg = ImageFiles.EncodeJpeg(surface, quality);
+            File.WriteAllBytes(outputJpegPath, jpeg);
+            if (jpeg.Length <= MaxBackgroundBytes)
                 return;
         }
 
