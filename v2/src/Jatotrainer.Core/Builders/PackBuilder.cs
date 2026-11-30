@@ -119,7 +119,8 @@ public static class PackBuilder
         string packName,
         string creator,
         string odText,
-        string hpText)
+        string hpText,
+        string what = "pack")
     {
         packName = (packName ?? "").Trim();
         creator = (creator ?? "").Trim();
@@ -127,14 +128,14 @@ public static class PackBuilder
             packName.Contains('\r') || packName.Contains('\n') ||
             creator.Contains('\r') || creator.Contains('\n'))
         {
-            throw new ArgumentException("Enter a pack name and creator on a single line.");
+            throw new ArgumentException($"Enter a {what} name and creator on a single line.");
         }
 
         var od = ParseRating(odText, "OD");
         var hp = ParseRating(hpText, "HP");
         var folderName = RateBuilder.SafeName($"Various Artists - {packName}");
         if (string.IsNullOrEmpty(folderName) || folderName.Length > 160)
-            throw new ArgumentException("Use a shorter pack name (up to 140 characters).");
+            throw new ArgumentException($"Use a shorter {what} name (up to 140 characters).");
 
         return (packName, creator, od, hp, folderName);
     }

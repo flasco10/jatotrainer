@@ -225,9 +225,9 @@ public sealed class MarathonBuilderTests : IDisposable
             return path;
         }
         var entries = new List<MarathonChartEntry> { new() { OsuPath = Map("A") }, new() { OsuPath = Map("B") } };
-        MarathonBuildRequest Request(string version) => new()
+        MarathonBuildRequest Request(string version, bool overwrite = false) => new()
         {
-            SongsDir = songsDir, Name = "Mix", Creator = "Jato", Version = version, FfmpegPath = ffmpeg, Entries = entries
+            SongsDir = songsDir, Name = "Mix", Creator = "Jato", Version = version, FfmpegPath = ffmpeg, Entries = entries, Overwrite = overwrite
         };
 
         var first = await MarathonBuilder.BuildMarathonAsync(Request("Easy"));
@@ -246,6 +246,13 @@ public sealed class MarathonBuilderTests : IDisposable
         // Same difficulty name again: refused, and nothing in the set changes.
         await Assert.ThrowsAsync<ArgumentException>(() => MarathonBuilder.BuildMarathonAsync(Request("Hard")));
         Assert.Equal(files.Count, Directory.GetFiles(first.DestinationFolder).Length);
+
+        // With Overwrite: [Hard] is rebuilt in place, its old audio/collage replaced (not piled up), [Easy] untouched.
+        var easyBefore = File.ReadAllBytes(Path.Combine(first.DestinationFolder, "audio.mp3"));
+        await MarathonBuilder.BuildMarathonAsync(Request("Hard", overwrite: true));
+        var after = Directory.GetFiles(first.DestinationFolder).Select(Path.GetFileName).OrderBy(f => f).ToList();
+        Assert.Equal(files.OrderBy(f => f), after);
+        Assert.Equal(easyBefore, File.ReadAllBytes(Path.Combine(first.DestinationFolder, "audio.mp3")));
     }
 
     [Fact]
