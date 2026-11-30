@@ -1,45 +1,122 @@
 # jatotrainer
 
-A Windows practice tool for **osu!mania** (osu!stable). Make rates of a chart in one click, turn LNs into notes or notes into LNs, cut out the hard part of a map, build practice packs and marathons, and convert charts to and from StepMania. New maps go straight into osu!, no F5.
+**A practice tool for osu!mania players (osu!stable, Windows).**
 
-![jatotrainer: chart library, rate options and the note preview](docs/screenshot-rates.png)
+Want to play a map a little faster or slower to practise it? Turn its long notes into normal notes? Drill only the hard 30 seconds? Chain several songs into one long session? jatotrainer makes those versions of your maps in a few clicks and puts them straight into osu!. No editor, no copying files around, no F5.
 
-## Features
+![jatotrainer: chart library on the left, rate options in the middle, note preview on the right](docs/screenshot-rates.png)
 
-- **Rates:** make several rates of a chart at once (0.8×–2×, or any rate you type). BPM, timing, preview point, Kiai and bookmarks are scaled. Choose pitch change (nightcore/DT style) or keep the pitch, fix OD/HP, and name difficulties your way with `{diff} x{rate}` style templates. Rate audio stops 3 s after the last note, so sets stay small enough for Bancho.
-- **LN conversion:** turn LNs into notes, or notes into LNs (full LN or inverse LN), with density and gap options, alone or together with a rate.
-- **Note preview:** see and hear the chart before making it, at any rate, with your own osu! skin. Compare the original with your rate and LN settings.
-- **Section cutter:** set **Start** / **End** in the preview (or press `[` and `]` while it plays), **Loop section** to practise it, then **Cut section** to save just that part as its own difficulty.
-- **Pack maker:** put several charts (each with its own rate) into one practice pack.
-- **Marathon maker:** join charts into one continuous map with breaks between songs and a collage background. Drag tiles to reorder, trim long intros and outros, end each song at its last note, and add more difficulties to the same marathon set.
-- **StepMania (beta):** convert charts or whole packs between osu!mania and StepMania (`.sm` / `.ssc`), with timing checks and a log of anything unsupported.
-- **Follow osu!:** the app follows the chart you have selected in osu!stable (no tosu needed).
-- **Straight into osu!:** finished sets import into a running osu! instantly. If osu! is closed, they import the next time it starts. No F5 rescan either way.
-- **Compact mode:** a small window for quick rates.
-- **Updates itself:** when a new version is out, an **Update** button appears in the header.
+## Download
 
-## Install
+1. Go to the [latest release](https://github.com/flasco10/jatotrainer/releases/latest) and download **`jatotrainer-<version>-Setup.exe`**.
+2. Run it. No admin rights needed; it installs just for your Windows user.
+3. Windows may show **"Windows protected your PC"**, because the app isn't code-signed. Click **More info → Run anyway**.
 
-1. Download `jatotrainer-<version>-Setup.exe` from the [latest release](https://github.com/flasco10/jatotrainer/releases/latest).
-2. Run it. It installs per user, with no admin rights needed.
-3. The exe isn't code-signed, so Windows SmartScreen may warn: choose **More info → Run anyway**.
+Needs Windows 10/11 (64-bit) and **osu!stable**. osu!lazer isn't supported (it stores maps differently).
 
-A portable zip is on the same page: unzip it and run `jatotrainer\jatotrainer.exe`. A portable copy can't update itself; it points you to the download page instead.
+When a new version comes out, an **Update** button appears at the top of the app. Click it and the app updates and reopens by itself.
 
-**Coming from v1?** Your v1 app will offer the update by itself, or you can just run the new installer. It replaces v1 in the same folder, removes v1's old Python files and keeps your settings.
+> **Using jatotrainer v1?** It will offer the update to v2 by itself (or just run the new installer). Your settings are kept, and v1's old files are removed.
 
-Needs Windows 10/11 x64 and osu!stable. osu!lazer stores maps differently and isn't supported.
+## The basics
 
-## Quick start
+When you open jatotrainer it finds your osu! `Songs` folder by itself and lists your osu!mania maps on the left. If it can't find the folder, click **Browse…** and pick it.
 
-1. Open jatotrainer. It finds your osu! `Songs` folder (or click **Browse…**).
-2. Pick a chart in the library, or turn on **Follow osu!** and select it in osu!.
-3. **Rates:** click the rates you want, then **Create rates**.
-4. Click **Preview notes** to check the result before or after making it.
+Pick a map in two ways:
+- click it in the list (search box and key filter at the top), or
+- switch on **Follow osu!** (top right), and jatotrainer jumps to whatever map you select in osu!.
 
-The other tabs (**Pack**, **Marathon**, **StepMania**) work the same way: add charts from the library, adjust, build.
+Everything you make lands in your osu! Songs folder and is sent to osu! straight away:
+- **osu! open:** the map appears right away.
+- **osu! closed:** it's imported the next time you start osu!.
 
-## Build from source
+The four tabs at the top are the four tools.
+
+## Rates: the same map, faster or slower
+
+A *rate* is a map played at a different speed: **1.2×** is 20% faster, **0.9×** is 10% slower. Practising at higher rates makes the normal speed feel easier.
+
+1. Pick a map.
+2. Click the rates you want (e.g. `1.1x`, `1.2x`, `1.3x`), or drag the slider and press **+ Add** for any rate.
+3. Click **Create rates**.
+
+Each rate becomes a new difficulty in the same song, named like `Insane x1.2`.
+
+**Options:**
+- **Change pitch:** on = the song sounds higher when faster (like DT/nightcore); off = same pitch, just faster.
+- **Fixed OD / HP:** use the same judgement and health drain on every rate.
+- **Difficulty name:** how new difficulties are named. `{diff}` is the original name and `{rate}` is the speed; **Presets** has ready-made ones.
+- **Cut audio after the last note:** keeps files small enough for Bancho/multiplayer.
+
+**LN conversion** (in the same tab) changes the note types:
+- **LN → Notes:** long notes become normal notes: just the start (**Head only**), the start and end (**Head + Tail**), or a stream of notes along the hold (**1/1 … 1/6 beat**). Good for practising a map's rhythm without holds.
+- **Notes → LN:** normal notes become long notes that hold until just before the next note in that column (full LN); **Gap** sets how early they let go.
+
+You can use LN conversion on its own, or together with a rate.
+
+## Preview: check before you make it
+
+Click **Preview notes** to see the map scroll by with its music, at the rate you picked, using your own osu! skin.
+
+- **Play / Restart / the slider** move through the song. Keys: `Space` play/pause, `←` `→` jump, `F3` `F4` scroll speed.
+- **Showing: your rate + LN** switches between your changed version and the original.
+- **Skin & speed** sets the skin, scroll speed and background dim.
+
+### Practise just the hard part (section cutter)
+
+Under the preview:
+1. Play or drag to where the hard part starts and click **Start** (or press `[`).
+2. Go to where it ends and click **End** (or press `]`).
+3. **Loop section** replays only that part in the preview.
+4. **Cut section** saves just that part as its own difficulty, e.g. `Insane (1:05-1:40)`.
+
+In osu!, press **Skip** to jump straight to the section. You can also make rates of the cut section, like any other map.
+
+## Pack: several maps in one download
+
+A *pack* is a single set that holds many maps, handy for a practice list or for sharing.
+
+1. Double-click maps on the left (or select them and click **+ Add selected**).
+2. Give each map its own rate if you want.
+3. Name the pack and click **Build Pack**.
+
+**Compress backgrounds** makes the pack smaller.
+
+## Marathon: songs back to back in one map
+
+A *marathon* joins several maps into one long map: one song after another, with no menu in between. Good for stamina and warm-ups.
+
+1. Double-click maps on the left to add them (they need the same key count).
+2. Set each song's **Rate** and **Break** (seconds of rest after it). **Break for all + Set all** fills every break at once.
+3. Arrange the background collage: drag a tile's **title bar** to reorder songs, drag the **picture** to move it.
+4. Type a **Marathon name** and click **Build Marathon**.
+
+**Options:**
+- **Trim long intros & outros:** cuts long silent starts and endings.
+- **End each song right at its last note:** no waiting after the last note.
+- **Size tiles by song length:** longer songs get wider background tiles (off = all tiles the same size).
+
+To add another version of a marathon (a different song order, say), keep the same marathon name and change the **Difficulty name**. Both appear in the same set in osu!. Rebuilding a name and difficulty that already exist shows a red **Overwrite** button to replace it.
+
+## StepMania (beta)
+
+Converts charts between osu!mania and StepMania (`.sm` / `.ssc`), one chart or a whole pack folder at a time. Anything that can't be converted exactly is listed in the log.
+
+## Compact mode
+
+**Compact** (top right) shrinks jatotrainer into a small window that just makes rates, for keeping it open next to osu!.
+
+## Common questions
+
+**The new map doesn't show up in osu!.** Make sure **Send to osu! right away** is ticked (Rates tab). If osu! was closed, the map is imported when osu! starts. As a last resort, press `F5` in osu!'s song select.
+
+**Where are the files?** In your osu! `Songs` folder: rates, cuts and LN versions go in the same folder as the original song; packs and marathons get a new folder named `Various Artists - <name>`.
+
+**Can I upload these maps?** They're practice copies of other people's maps. Keep them for yourself; don't submit them as your own.
+
+**Windows says the app is unsafe.** It isn't code-signed (that costs money). The source code is all here, and every release is built automatically by GitHub from it.
+
+## For developers
 
 The app is C# / .NET 8 with Avalonia, in [`v2/`](v2).
 
@@ -60,20 +137,18 @@ The app is C# / .NET 8 with Avalonia, in [`v2/`](v2).
    & "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" v2\installer.iss
    ```
 
-For development, `dotnet run --project v2/src/Jatotrainer.App` starts the app, and `dotnet test v2/tests/Jatotrainer.Core.Tests` runs the tests.
+`dotnet run --project v2/src/Jatotrainer.App` starts the app; `dotnet test v2/tests/Jatotrainer.Core.Tests` runs the tests.
 
-**Releases:** pushing a tag like `v2.0.1` runs [the release workflow](.github/workflows/release.yml). It builds FFmpeg, runs the tests, publishes the exe with that version, and attaches the installer, a portable zip and the GPL source zip to a GitHub Release. Installed copies then offer the update.
-
-## Project layout
+**Releases:** pushing a tag like `v2.0.1` runs [the release workflow](.github/workflows/release.yml). It builds FFmpeg, runs the tests, builds the exe with that version, and publishes the installer, a portable zip and the GPL source zip as a GitHub Release. Installed copies then offer the update.
 
 | Path | What it is |
 |---|---|
-| `v2/src/Jatotrainer.Core` | Everything that does the work: reading osu! files and osu!.db, rates, LN conversion, packs, marathons, StepMania, FFmpeg, updates. No UI. |
+| `v2/src/Jatotrainer.Core` | The engine: osu! files and osu!.db, rates, LN conversion, packs, marathons, StepMania, FFmpeg, updates. No UI. |
 | `v2/src/Jatotrainer.App` | The Avalonia app: windows (`Views`), screen logic (`ViewModels`), custom-drawn controls such as the note preview. |
-| `v2/tests` | Unit tests for the core. |
+| `v2/tests` | Unit tests for the engine. |
 | `vendor/` | Source archives for FFmpeg/LAME, and Piotrekol's osu! memory reader (GPL). |
 | `assets/` | Icon, logo, fonts and third-party license texts. |
 
 ## License
 
-GNU GPL v3 or later; see [LICENSE](LICENSE). Earlier MIT grants are kept in [JATOTRAINER-MIT-NOTICE.txt](JATOTRAINER-MIT-NOTICE.txt). Third-party parts and their licenses are listed in [THIRD_PARTY.md](THIRD_PARTY.md).
+GNU GPL v3 or later; see [LICENSE](LICENSE). Earlier MIT grants are kept in [JATOTRAINER-MIT-NOTICE.txt](JATOTRAINER-MIT-NOTICE.txt). Third-party parts and their licenses are in [THIRD_PARTY.md](THIRD_PARTY.md).
