@@ -23,9 +23,7 @@ Every tool has a **live note preview**, so you can see and hear the result, with
 
 Needs Windows 10/11 (64-bit) and **osu!stable**. osu!lazer isn't supported (it stores maps differently).
 
-When a new version comes out, an **Update** button appears at the top of the app. Click it and the app updates and reopens by itself.
-
-> **Using jatotrainer v1?** It will offer the update to v2 by itself (or just run the new installer). Your settings are kept, and v1's old files are removed.
+The app updates itself: when a new version is out, an **Update** button appears at the top.
 
 ## The basics
 
