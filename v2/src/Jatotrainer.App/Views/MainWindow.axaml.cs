@@ -158,6 +158,15 @@ public sealed partial class MainWindow : Window
                 _vm.Preview.Seek(_vm.Preview.CurrentTimeMs + delta);
                 e.Handled = true;
             }
+            else if (e.Key is Avalonia.Input.Key.OemOpenBrackets or Avalonia.Input.Key.OemCloseBrackets && e.Source is not TextBox)
+            {
+                // [ and ] mark the section at the current position, so it can be set while the preview plays.
+                if (e.Key == Avalonia.Input.Key.OemOpenBrackets)
+                    _vm.Preview.SetSectionStartCommand.Execute(null);
+                else
+                    _vm.Preview.SetSectionEndCommand.Execute(null);
+                e.Handled = true;
+            }
             else if (e.Key == Avalonia.Input.Key.Home && e.Source is not TextBox and not Slider)
             {
                 _vm.Preview.Restart();

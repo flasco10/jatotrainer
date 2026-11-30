@@ -55,9 +55,43 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
     private double _builtRate = 1.0;
     private string? _sectionMapPath;
 
-    partial void OnSectionStartTextChanged(string value) => OnPropertyChanged(nameof(SectionHint));
-    partial void OnSectionEndTextChanged(string value) => OnPropertyChanged(nameof(SectionHint));
-    partial void OnChartChanged(ChartPreviewData? value) => OnPropertyChanged(nameof(SectionHint));
+    [ObservableProperty] private bool _loopSection;
+
+    partial void OnSectionStartTextChanged(string value) => OnSectionChanged();
+    partial void OnSectionEndTextChanged(string value) => OnSectionChanged();
+    partial void OnChartChanged(ChartPreviewData? value) => OnSectionChanged();
+
+    private void OnSectionChanged()
+    {
+        OnPropertyChanged(nameof(SectionHint));
+        OnPropertyChanged(nameof(HasSection));
+        OnPropertyChanged(nameof(SectionStartFraction));
+        OnPropertyChanged(nameof(SectionEndFraction));
+    }
+
+    // Turning the loop on outside the section jumps into it, so the next thing heard is the part being practised.
+    partial void OnLoopSectionChanged(bool value)
+    {
+        if (value && SectionRated is { } r && (CurrentTimeMs < r.Start || CurrentTimeMs >= r.End))
+            Seek(r.Start);
+    }
+
+    /// <summary>The valid section on the preview's (rated) timeline, or null.</summary>
+    private (double Start, double End)? SectionRated
+    {
+        get
+        {
+            var start = SectionCutter.ParseTime(SectionStartText);
+            var end = SectionCutter.ParseTime(SectionEndText);
+            if (start is null || end is null || end <= start || _builtRate <= 0)
+                return null;
+            return (start.Value / _builtRate, end.Value / _builtRate);
+        }
+    }
+
+    public bool HasSection => SectionRated is not null && Chart is not null;
+    public double SectionStartFraction => SectionRated is { } r ? r.Start / Math.Max(1.0, DurationMs) : 0;
+    public double SectionEndFraction => SectionRated is { } r ? r.End / Math.Max(1.0, DurationMs) : 0;
 
     /// <summary>Live check under the section boxes: a problem, or how many notes the section would keep.</summary>
     public string SectionHint
@@ -301,7 +335,11 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(NoteSpeedLabel));
     }
 
-    partial void OnDurationMsChanged(double value) => OnPropertyChanged(nameof(DurationText));
+    partial void OnDurationMsChanged(double value)
+    {
+        OnPropertyChanged(nameof(DurationText));
+        OnSectionChanged();
+    }
     partial void OnIsPlayingChanged(bool value) => OnPropertyChanged(nameof(PlayButtonText));
 
     partial void OnNoteSpeedChanged(int value)
@@ -361,6 +399,8 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
         }
         else
         {
+            if (LoopSection && SectionRated is { } r && (CurrentTimeMs < r.Start || CurrentTimeMs >= r.End))
+                Seek(r.Start);
             _player.Play();
             IsPlaying = true;
             if (!UsesExternalAnimationLoop)
@@ -518,12 +558,20 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
         }
 
         SetCurrentTimeFromTick(_player.PositionMs);
+        if (LoopSection && SectionRated is { } r && _player.PositionMs >= r.End)
+            Seek(r.Start);
     }
 
     private void OnTick() => TickFrame();
 
     private void OnAudioEnded()
     {
+        if (LoopSection && SectionRated is { } r)  // a section running to the song's very end still loops
+        {
+            Seek(r.Start);
+            _player.Play();
+            return;
+        }
         IsPlaying = false;
         _tickTimer.Stop();
         SetCurrentTimeFromTick(DurationMs);
