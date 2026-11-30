@@ -1,8 +1,17 @@
 # jatotrainer
 
-**A practice tool for osu!mania players (osu!stable, Windows).**
+**The all-in-one osu!mania practice tool: rate changer, marathon maker, pack maker and chart converter in one app.** (osu!stable, Windows)
 
-Want to play a map a little faster or slower to practise it? Turn its long notes into normal notes? Drill only the hard 30 seconds? Chain several songs into one long session? jatotrainer makes those versions of your maps in a few clicks and puts them straight into osu!. No editor, no copying files around, no F5.
+Instead of a different tool, script or editor for each job, jatotrainer does them all from one window, on the maps already in your osu! Songs folder, and sends the result straight into osu!. No copying files around, no F5.
+
+| Tool | What it does |
+|---|---|
+| **Rate changer** | Makes faster or slower versions of a map (1.1×, 1.2×, 0.9×…), several at once. Can also turn long notes into normal notes or the other way round, and cut out just the hard section to drill. |
+| **Marathon maker** | Joins several songs into one long, continuous map with breaks between them and a collage background. |
+| **Pack maker** | Puts many maps (each at its own rate) into one set, for a practice list or to share. |
+| **Converter** | Converts charts between osu!mania and StepMania (`.sm` / `.ssc`). |
+
+Every tool has a **live note preview**, so you can see and hear the result, with your own osu! skin, before making it.
 
 ![jatotrainer: chart library on the left, rate options in the middle, note preview on the right](docs/screenshot-rates.png)
 
@@ -30,7 +39,7 @@ Everything you make lands in your osu! Songs folder and is sent to osu! straight
 - **osu! open:** the map appears right away.
 - **osu! closed:** it's imported the next time you start osu!.
 
-The four tabs at the top are the four tools.
+The four tabs at the top (**Rates**, **Pack**, **Marathon**, **StepMania**) are the four tools.
 
 ## Rates: the same map, faster or slower
 
