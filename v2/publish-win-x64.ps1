@@ -12,9 +12,17 @@ $testProj = Join-Path $v2Root "tests\Jatotrainer.Core.Tests\Jatotrainer.Core.Tes
 $appProj = Join-Path $v2Root "src\Jatotrainer.App\Jatotrainer.App.csproj"
 $outDir = Join-Path $v2Root "dist\win-x64"
 
+# Native libraries are included in the source package; release CI rebuilds them from pinned sources.
+$nativeDir = Join-Path $repoRoot "vendor\minacalc\native\win-x64"
+$missingCalcs = @("0.72.3", "0.73.0", "0.75.0") | Where-Object { -not (Test-Path (Join-Path $nativeDir "jato_msd_$_.dll")) }
+if ($missingCalcs) {
+    python (Join-Path $repoRoot "build_minacalc.py") --target win-x64
+    if ($LASTEXITCODE -ne 0) { throw "Build the native MSD calculators with Python and a C++20 compiler before publishing." }
+}
+
 if (-not $SkipTests) {
     Write-Host "Running unit tests..."
-    dotnet test $testProj -c Release
+    dotnet test $slnPath -c Release
     if ($LASTEXITCODE -ne 0) { throw "Tests failed ($LASTEXITCODE)" }
 }
 

@@ -132,7 +132,7 @@
                         VerticalAlignment="Bottom" Margin="6,0,0,4" FontSize="12" />
             </Grid>
 
-            <Grid ColumnDefinitions="*,*,*">
+            <Grid ColumnDefinitions="*,*">
               <StackPanel Grid.Column="0" Margin="0,0,6,0" Spacing="3">
                 <TextBlock Text="osu! OD" FontSize="11.5" Foreground="#94a3b8" />
                 <TextBox Text="{Binding OdText}" />
@@ -141,11 +141,27 @@
                 <TextBlock Text="osu! HP" FontSize="11.5" Foreground="#94a3b8" />
                 <TextBox Text="{Binding HpText}" />
               </StackPanel>
-              <StackPanel Grid.Column="2" Margin="6,0,0,0" Spacing="3">
-                <TextBlock Text="SM Meter" FontSize="11.5" Foreground="#94a3b8" />
-                <TextBox Text="{Binding MeterText}" />
-              </StackPanel>
             </Grid>
+
+            <StackPanel IsVisible="{Binding IsSmToOsu}" Spacing="6" Margin="0,4,0,4">
+              <CheckBox Content="Add MSD to difficulty name" IsChecked="{Binding IncludeMsd}" FontSize="12" />
+              <StackPanel IsEnabled="{Binding IncludeMsd}" Spacing="5">
+                <TextBlock Text="MSD calculator" FontSize="11.5" Foreground="#94a3b8" />
+                <ComboBox ItemsSource="{Binding MsdVersions}" SelectedItem="{Binding MsdVersion}" HorizontalAlignment="Stretch" />
+                <Border IsVisible="{Binding ShowChordjackWarning}" Background="#3b2611" BorderBrush="#7c4a03"
+                        BorderThickness="1" CornerRadius="8" Padding="9,7">
+                  <TextBlock Text="0.75.0 is not recommended for chordjack. Use 0.72.3 for chordjack charts."
+                             Foreground="#fcd68a" FontSize="11.5" TextWrapping="Wrap" />
+                </Border>
+                <TextBlock Text="MSD placement in difficulty name" FontSize="11.5" Foreground="#94a3b8" />
+                <ComboBox ItemsSource="{Binding MsdPlacements}" SelectedItem="{Binding MsdPlacement}" HorizontalAlignment="Stretch" />
+                <TextBox IsVisible="{Binding IsCustomMsdTemplate}" Text="{Binding MsdCustomTemplate}"
+                         Watermark="{}{diff} [{msd} MSD]" />
+                <TextBlock Text="{Binding MsdNamePreview}" FontSize="11" Foreground="#94a3b8" TextWrapping="Wrap" />
+                <TextBlock Text="4K only. Other key counts export without MSD. {diff} includes the conversion rate."
+                           FontSize="11" Foreground="#94a3b8" TextWrapping="Wrap" />
+              </StackPanel>
+            </StackPanel>
 
             <CheckBox Content="Include external attachments within pack"
                       IsChecked="{Binding IncludeExternalAssets}" IsVisible="{Binding IsSmToOsu}"
@@ -167,6 +183,40 @@
         </ScrollViewer>
 
         <StackPanel Grid.Row="1" Spacing="8" Margin="0,6,0,0">
+          <Border x:Name="ConversionWarning" IsVisible="{Binding ShowConversionWarning}"
+                  Background="#191D2D" BorderBrush="#3B4058" BorderThickness="1" CornerRadius="24">
+            <StackPanel>
+              <Border CornerRadius="23,23,0,0" Padding="8,12">
+                <Border.Background>
+                  <DrawingBrush TileMode="Tile" SourceRect="0,0,80,80" DestinationRect="0,0,80,80" Stretch="None">
+                    <DrawingBrush.Drawing>
+                      <DrawingGroup>
+                        <GeometryDrawing Brush="#75641D" Geometry="M 0,0 L 80,0 L 80,80 L 0,80 Z" />
+                        <GeometryDrawing Brush="#393B29" Geometry="M 0,0 L 32,0 L 0,80 L -32,80 Z M 80,0 L 112,0 L 80,80 L 48,80 Z" />
+                      </DrawingGroup>
+                    </DrawingBrush.Drawing>
+                  </DrawingBrush>
+                </Border.Background>
+                <TextBlock Text="!! WARNING !!" FontSize="27" FontWeight="Black" Foreground="White"
+                           HorizontalAlignment="Center" />
+              </Border>
+              <ScrollViewer MaxHeight="230" Margin="14,12,14,4">
+                <StackPanel Spacing="9">
+                  <TextBlock Text="{Binding FailureSummary}" Foreground="White" FontWeight="SemiBold" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding FailureAdvice}" Foreground="#F4D789" FontSize="12" TextWrapping="Wrap" />
+                  <Expander Header="Error details" HorizontalAlignment="Stretch" FontSize="11.5">
+                    <SelectableTextBlock Text="{Binding FailureDetails}" Foreground="#B9C2D5" FontSize="11" TextWrapping="Wrap" />
+                  </Expander>
+                </StackPanel>
+              </ScrollViewer>
+              <WrapPanel Margin="10,4,10,12" HorizontalAlignment="Right">
+                <Button Content="Apply suggested options" Command="{Binding ApplySuggestedOptionsCommand}"
+                        IsVisible="{Binding HasSuggestedOptions}" Classes="subtle" FontSize="11" Margin="0,0,6,0" />
+                <Button Content="Dismiss" Command="{Binding DismissConversionWarningCommand}" Classes="subtle" FontSize="11" />
+              </WrapPanel>
+            </StackPanel>
+          </Border>
+
           <Button Classes="primary" Height="42" HorizontalAlignment="Stretch"
                   HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                   Content="{Binding ConvertButtonLabel}" Command="{Binding ConvertSelectedCommand}" />

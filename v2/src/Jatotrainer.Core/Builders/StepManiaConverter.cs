@@ -1,4 +1,5 @@
 using System.Globalization;
+using Jatotrainer.Core.Difficulty;
 using System.IO.Compression;
 using System.Text;
 using Jatotrainer.Core.Audio;
@@ -44,6 +45,9 @@ public sealed class ConversionBatchRequest
     public bool StrictSync { get; init; } = true;
     public bool Approximate { get; init; }
     public bool IncludeExternalAssets { get; init; }
+    public bool IncludeMsd { get; init; }
+    public string MsdVersion { get; init; } = MsdCalculator.DefaultVersion;
+    public string MsdNameTemplate { get; init; } = MsdCalculator.PrefixTemplate;
     public string? FfmpegPath { get; init; }
 }
 
@@ -708,7 +712,20 @@ public static class StepManiaConverter
             try
             {
                 if (request.Direction == ConversionDirection.SmToOsu)
-                    smModels.Add(BuildSmToOsuModel(info, request.Rate, request.Od, request.Hp, request.Approximate, request.IncludeExternalAssets));
+                {
+                    var model = BuildSmToOsuModel(info, request.Rate, request.Od, request.Hp, request.Approximate, request.IncludeExternalAssets);
+                    if (request.IncludeMsd)
+                    {
+                        if (model.Keys != 4)
+                            model.Warnings.Add($"MSD {request.MsdVersion} naming skipped: this is a {model.Keys}K chart; the bundled calculator adapter supports 4K.");
+                        else
+                        {
+                            var rating = MsdCalculator.Calculate(model.Objects, request.MsdVersion);
+                            model = model with { Version = MsdCalculator.FormatName(model.Version, rating, request.MsdNameTemplate) };
+                        }
+                    }
+                    smModels.Add(model);
+                }
                 else
                     osuModels.Add(BuildOsuToSmModel(info, request.Rate, request.StrictSync, request.Meter, request.Approximate));
             }

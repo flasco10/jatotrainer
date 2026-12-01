@@ -9,4 +9,38 @@
     <PackageReference Include="SkiaSharp" Version="2.88.9" />
     <ProjectReference Include="..\..\..\vendor\piotrekol\OsuMemoryDataProvider\OsuMemoryDataProvider.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <Content Include="../../../vendor/minacalc/native/win-x64/*.dll"
+             Condition="'$(RuntimeIdentifier)' == 'win-x64' Or '$(OS)' == 'Windows_NT'">
+      <Link>minacalc/%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+    </Content>
+    <Content Include="../../../vendor/minacalc/native/linux-x64/*.so"
+             Condition="'$(RuntimeIdentifier)' != 'win-x64' And '$(OS)' != 'Windows_NT'">
+      <Link>minacalc/%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+    </Content>
+    <Content Include="../../../vendor/minacalc/0.72.3/LICENSE">
+      <Link>minacalc/licenses/Etterna-0.72.3.txt</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+    </Content>
+    <Content Include="../../../vendor/minacalc/0.73.0/LICENSE">
+      <Link>minacalc/licenses/Etterna-0.73.0.txt</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+    </Content>
+    <Content Include="../../../vendor/minacalc/0.75.0/LICENSE">
+      <Link>minacalc/licenses/Etterna-0.75.0.txt</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+    </Content>
+  </ItemGroup>
 </Project>

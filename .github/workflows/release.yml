@@ -40,6 +40,7 @@ jobs:
           update: true
           install: >-
             make
+            python
             diffutils
             mingw-w64-ucrt-x86_64-gcc
             mingw-w64-ucrt-x86_64-nasm
@@ -50,6 +51,10 @@ jobs:
         env:
           JATO_BUILD_JOBS: "4"
         run: ./build_ffmpeg.sh
+
+      - name: Build the pinned MSD calculators
+        shell: msys2 {0}
+        run: python build_minacalc.py --target win-x64 --cxx g++
 
       - name: Test and publish the app (bundles build-tools/audio/ffmpeg.exe)
         shell: pwsh

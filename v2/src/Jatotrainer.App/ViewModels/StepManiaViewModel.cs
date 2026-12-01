@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using Avalonia.Media.Imaging;
 using Jatotrainer.Core.Config;
+using Jatotrainer.Core.Difficulty;
 using Jatotrainer.Core.Models;
 using System.Globalization;
 using System.Text;
@@ -63,18 +64,51 @@ public sealed partial class StepManiaViewModel : ObservableObject
     [ObservableProperty] private Bitmap? _followedBackground;
     public string ResultOpenLabel => _resultDirection == ConversionDirection.SmToOsu ? "Open in osu! ↗" : "Open folder ↗";
     public string OutputLabel => IsSmToOsu ? "Save .osz packages to" : "StepMania pack folder";
+    public IReadOnlyList<string> MsdVersions => MsdCalculator.Versions;
+    public IReadOnlyList<string> MsdPlacements { get; } = new[] { "Prefix", "Suffix", "Custom template" };
+    [ObservableProperty] private bool _includeMsd = true;
+    [ObservableProperty] private string _msdVersion = MsdCalculator.DefaultVersion;
+    [ObservableProperty] private string _msdPlacement = "Prefix";
+    [ObservableProperty] private string _msdCustomTemplate = MsdCalculator.SuffixTemplate;
+    public bool IsCustomMsdTemplate => MsdPlacement == "Custom template";
+    public bool ShowChordjackWarning => IncludeMsd && MsdVersion == "0.75.0";
+    public string MsdNameTemplate => MsdPlacement switch
+    {
+        "Suffix" => MsdCalculator.SuffixTemplate,
+        "Custom template" => MsdCustomTemplate,
+        _ => MsdCalculator.PrefixTemplate
+    };
+    public string MsdNamePreview => MsdCalculator.ValidateTemplate(MsdNameTemplate) is { } error
+        ? error : "Example: " + MsdCalculator.FormatName("Hard x1.2", 24.56, MsdNameTemplate);
+    partial void OnIncludeMsdChanged(bool value) => OnPropertyChanged(nameof(ShowChordjackWarning));
+    partial void OnMsdVersionChanged(string value) => OnPropertyChanged(nameof(ShowChordjackWarning));
+    partial void OnMsdPlacementChanged(string value)
+    {
+        OnPropertyChanged(nameof(IsCustomMsdTemplate));
+        OnPropertyChanged(nameof(MsdNamePreview));
+    }
+    partial void OnMsdCustomTemplateChanged(string value) => OnPropertyChanged(nameof(MsdNamePreview));
+
     public string OutputHint => IsSmToOsu ? "Save packages here, then open them in osu!." : "Each beatmap set gets its own song folder with .ssc, audio and artwork.";
 
     public void LoadPreferences(ConverterPreferences preferences, Action save)
     {
         _restoring = true;
         _preferences = preferences;
+        var upgradeDefaults = preferences.DefaultOptionsVersion < 1;
+        if (upgradeDefaults)
+        {
+            preferences.SmToOsu.IncludeExternalAssets = preferences.OsuToSm.IncludeExternalAssets = true;
+            preferences.SmToOsu.Approximate = preferences.OsuToSm.Approximate = true;
+            preferences.DefaultOptionsVersion = 1;
+        }
         _savePreferences = save;
         FollowOsu = preferences.FollowOsu;
         IncludeFollowedChart = preferences.IncludeFollowedChart;
         Direction = preferences.Direction;
         RestoreProfile();
         _restoring = false;
+        if (upgradeDefaults) SavePreferences();
     }
 
     private ConverterProfile CurrentProfile => IsSmToOsu ? _preferences.SmToOsu : _preferences.OsuToSm;
@@ -88,10 +122,13 @@ public sealed partial class StepManiaViewModel : ObservableObject
         profile.Pitch = Pitch;
         profile.OdText = OdText;
         profile.HpText = HpText;
-        profile.MeterText = MeterText;
         profile.StrictSync = StrictSync;
         profile.Approximate = Approximate;
         profile.IncludeExternalAssets = IncludeExternalAssets;
+        profile.IncludeMsd = IncludeMsd;
+        profile.MsdVersion = MsdVersion;
+        profile.MsdPlacement = MsdPlacement;
+        profile.MsdCustomTemplate = MsdCustomTemplate;
         profile.Catalog = _allItems.Select(i => new ConverterCatalogSelection(i.Entry, i.IsSelected)).ToList();
     }
 
@@ -107,10 +144,13 @@ public sealed partial class StepManiaViewModel : ObservableObject
         Pitch = p.Pitch;
         OdText = p.OdText;
         HpText = p.HpText;
-        MeterText = p.MeterText;
         StrictSync = p.StrictSync;
         Approximate = p.Approximate;
         IncludeExternalAssets = p.IncludeExternalAssets;
+        IncludeMsd = p.IncludeMsd;
+        MsdVersion = MsdCalculator.Versions.Contains(p.MsdVersion) ? p.MsdVersion : MsdCalculator.DefaultVersion;
+        MsdPlacement = MsdPlacements.Contains(p.MsdPlacement) ? p.MsdPlacement : "Prefix";
+        MsdCustomTemplate = p.MsdCustomTemplate;
         FilterText = p.FilterText;
         ApplyFilter();
         OnSelectionCountChanged();
@@ -131,7 +171,8 @@ public sealed partial class StepManiaViewModel : ObservableObject
         base.OnPropertyChanged(e);
         if (e.PropertyName is nameof(SourcePath) or nameof(OutputPath) or nameof(FilterText)
             or nameof(RateText) or nameof(Pitch) or nameof(OdText) or nameof(HpText)
-            or nameof(MeterText) or nameof(StrictSync) or nameof(Approximate)
+            or nameof(StrictSync) or nameof(Approximate)
+            or nameof(IncludeMsd) or nameof(MsdVersion) or nameof(MsdPlacement) or nameof(MsdCustomTemplate)
             or nameof(IncludeExternalAssets) or nameof(FollowOsu) or nameof(IncludeFollowedChart))
             SavePreferences();
     }
@@ -223,10 +264,9 @@ public sealed partial class StepManiaViewModel : ObservableObject
     [ObservableProperty] private bool _pitch = true;
     [ObservableProperty] private string _odText = "8";
     [ObservableProperty] private string _hpText = "5";
-    [ObservableProperty] private string _meterText = "12";
     [ObservableProperty] private bool _strictSync = true;
-    [ObservableProperty] private bool _approximate;
-    [ObservableProperty] private bool _includeExternalAssets;
+    [ObservableProperty] private bool _approximate = true;
+    [ObservableProperty] private bool _includeExternalAssets = true;
 
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private double _progressValue;
@@ -275,6 +315,7 @@ public sealed partial class StepManiaViewModel : ObservableObject
         _restoring = true;
         RestoreProfile();
         ShowResultCard = false;
+        ShowConversionWarning = false;
         StatusText = "";
         LogText = "";
         ProgressLabel = "Choose charts to convert";
@@ -450,21 +491,26 @@ public sealed partial class StepManiaViewModel : ObservableObject
         if (!double.TryParse(RateText.Trim().TrimEnd('x', 'X'), NumberStyles.Float, CultureInfo.InvariantCulture, out var rate))
         {
             StatusText = "Enter a valid numeric rate (e.g. 1, 1.15, 0.9).";
+            PresentConversionFailure(new[] { StatusText });
             return;
         }
         if (!double.TryParse(OdText.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var od) ||
             !double.TryParse(HpText.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var hp))
         {
             StatusText = "OD and HP must be numbers between 0 and 10.";
+            PresentConversionFailure(new[] { StatusText });
             return;
         }
-        if (!int.TryParse(MeterText.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var meter))
+
+        if (IsSmToOsu && IncludeMsd && MsdCalculator.ValidateTemplate(MsdNameTemplate) is { } templateError)
         {
-            StatusText = "StepMania meter must be an integer between 1 and 99.";
+            StatusText = templateError;
+            PresentConversionFailure(new[] { StatusText });
             return;
         }
 
         IsBusy = true;
+        ShowConversionWarning = false;
         ShowResultCard = false;
         ProgressValue = 0;
         ProgressLabel = "Converting…";
@@ -481,10 +527,12 @@ public sealed partial class StepManiaViewModel : ObservableObject
                 Pitch = Pitch,
                 Od = od,
                 Hp = hp,
-                Meter = meter,
                 StrictSync = StrictSync,
                 Approximate = Approximate,
                 IncludeExternalAssets = IncludeExternalAssets,
+                IncludeMsd = IsSmToOsu && IncludeMsd,
+                MsdVersion = MsdVersion,
+                MsdNameTemplate = MsdNameTemplate,
                 FfmpegPath = _ffmpegPath
             };
 
@@ -510,13 +558,15 @@ public sealed partial class StepManiaViewModel : ObservableObject
                     sb.AppendLine($"  ✕ {f}");
             }
             LogText = sb.ToString().Trim();
+            if (result.Failures.Count > 0)
+                PresentConversionFailure(result.Failures, result.OutputPaths.Count);
 
             _lastOutputFolder = req.OutputDir;
             _resultDirection = req.Direction;
             _resultPaths = result.OutputPaths.ToList();
             OnPropertyChanged(nameof(ResultOpenLabel));
             ProgressValue = 1.0;
-            ProgressLabel = "Conversion finished · 100%";
+            ProgressLabel = result.Failures.Count > 0 ? "Conversion finished with errors · 100%" : "Conversion finished · 100%";
 
             if (result.OutputPaths.Count > 0)
             {
@@ -546,12 +596,47 @@ public sealed partial class StepManiaViewModel : ObservableObject
             ProgressLabel = "Conversion failed";
             StatusText = $"Conversion failed: {ex.Message}";
             LogText = ex.Message;
+            PresentConversionFailure(new[] { ex.Message });
         }
         finally
         {
             IsBusy = false;
         }
     }
+
+    [ObservableProperty] private bool _showConversionWarning;
+    [ObservableProperty] private string _failureSummary = "";
+    [ObservableProperty] private string _failureAdvice = "";
+    [ObservableProperty] private string _failureDetails = "";
+    [ObservableProperty] private bool _hasSuggestedOptions;
+    private ConversionRecovery _recovery = new("", false, false, false, false);
+
+    private void PresentConversionFailure(IReadOnlyList<string> failures, int exported = 0)
+    {
+        ShowResultCard = false;
+        _recovery = ConversionFailureAdvice.For(failures, Direction, StrictSync, Approximate, IncludeExternalAssets, IncludeMsd);
+        FailureSummary = exported > 0
+            ? $"{failures.Count} conversion(s) failed. {exported} export(s) were saved successfully."
+            : "Conversion could not be completed.";
+        FailureAdvice = _recovery.Advice;
+        FailureDetails = string.Join(Environment.NewLine + Environment.NewLine, failures.Distinct());
+        HasSuggestedOptions = _recovery.DisableStrictSync || _recovery.EnableApproximation || _recovery.EnableExternalAssets || _recovery.DisableMsd;
+        ShowConversionWarning = true;
+    }
+
+    [RelayCommand]
+    private void ApplySuggestedOptions()
+    {
+        if (_recovery.DisableStrictSync) StrictSync = false;
+        if (_recovery.EnableApproximation) Approximate = true;
+        if (_recovery.EnableExternalAssets) IncludeExternalAssets = true;
+        if (_recovery.DisableMsd) IncludeMsd = false;
+        ShowConversionWarning = false;
+        StatusText = "Suggested options applied. Review your settings, then export again.";
+    }
+
+    [RelayCommand]
+    private void DismissConversionWarning() => ShowConversionWarning = false;
 
     [RelayCommand]
     private void OpenOutputFolder()

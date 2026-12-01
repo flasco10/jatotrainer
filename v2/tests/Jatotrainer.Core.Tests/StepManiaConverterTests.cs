@@ -90,6 +90,31 @@ public sealed class StepManiaConverterTests : IDisposable
         return path;
     }
 
+    [Theory]
+    [InlineData("0.72.3", "[{msd} MSD] {diff}")]
+    [InlineData("0.73.0", "{diff} [{msd} MSD]")]
+    [InlineData("0.75.0", "Level {msd} - {diff}")]
+    public async Task MsdIsCalculatedAndWrittenIntoExportedDifficultyAndFilename(string version, string template)
+    {
+        var path = WriteSsc();
+        var (entries, errors) = StepManiaConverter.Catalog(path, ConversionDirection.SmToOsu);
+        Assert.Empty(errors);
+        var model = StepManiaConverter.BuildSmToOsuModel(entries[0]);
+        var expected = Jatotrainer.Core.Difficulty.MsdCalculator.FormatName(model.Version,
+            Jatotrainer.Core.Difficulty.MsdCalculator.Calculate(model.Objects, version), template);
+        var result = await StepManiaConverter.ConvertBatchAsync(new ConversionBatchRequest
+        {
+            Entries = entries, OutputDir = _outputDir, IncludeMsd = true,
+            MsdVersion = version, MsdNameTemplate = template
+        });
+        Assert.Empty(result.Failures);
+        using var zip = ZipFile.OpenRead(Assert.Single(result.OutputPaths));
+        var osu = Assert.Single(zip.Entries, e => e.Name.EndsWith(".osu"));
+        using var reader = new StreamReader(osu.Open());
+        Assert.Contains("Version:" + expected, await reader.ReadToEndAsync());
+        Assert.Contains(expected, osu.Name);
+    }
+
     private string WriteSampleOsu(
         string filename = "chart.osu",
         string objects = "64,192,1000,1,0,0:0:0:0:\n192,192,2000,128,0,3000:0:0:0:0:\n",

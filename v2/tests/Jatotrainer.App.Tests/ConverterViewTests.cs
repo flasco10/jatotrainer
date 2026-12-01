@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.VisualTree;
 using Avalonia.Headless.XUnit;
 using Jatotrainer.App.ViewModels;
 using Jatotrainer.App.Views;
@@ -21,6 +22,35 @@ public static class TestAppBuilder
 
 public sealed class ConverterViewTests
 {
+    [AvaloniaFact]
+    public async Task FailurePopupIsVisibleAndMeterControlIsGone()
+    {
+        var preferences = new ConverterPreferences();
+        preferences.SmToOsu.Catalog.Add(new(new ConversionCatalogEntry { Path = "sample.sm" }, true));
+        var vm = new StepManiaViewModel();
+        vm.LoadPreferences(preferences, () => { });
+        vm.RateText = "invalid";
+        await vm.ConvertSelectedCommand.ExecuteAsync(null);
+        var view = new StepManiaView { DataContext = vm };
+        var window = new Window { Width = 1360, Height = 800, Content = view };
+        window.Show();
+        try
+        {
+            Assert.True(view.FindControl<Border>("ConversionWarning")!.IsEffectivelyVisible);
+            Assert.DoesNotContain(view.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "SM Meter");
+            Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "!! WARNING !!");
+            if (Environment.GetEnvironmentVariable("JATO_WARNING_SCREENSHOT") is { Length: > 0 } screenshot)
+            {
+                await Task.Delay(180);
+                using var frame = window.CaptureRenderedFrame();
+                frame?.Save(screenshot);
+            }
+            vm.DismissConversionWarningCommand.Execute(null);
+            Assert.False(view.FindControl<Border>("ConversionWarning")!.IsVisible);
+        }
+        finally { window.Close(); vm.Dispose(); }
+    }
+
     [AvaloniaFact]
     public async Task CardTakesListSpaceAndCollapsesAfterDirectionChanges()
     {

@@ -18,7 +18,7 @@ public sealed class ConverterStateTests
                 new(new ConversionCatalogEntry { Path = "other.sm", Title = "other" }, false)
             }
         },
-        OsuToSm = new ConverterProfile { SourcePath = "osu-source", OutputPath = "sm-pack", MeterText = "18" }
+        OsuToSm = new ConverterProfile { SourcePath = "osu-source", OutputPath = "sm-pack" }
     };
 
     [Fact]
@@ -31,7 +31,6 @@ public sealed class ConverterStateTests
         vm.Direction = ConversionDirection.OsuToSm;
         Assert.Equal("osu-source", vm.SourcePath);
         Assert.Equal("sm-pack", vm.OutputPath);
-        Assert.Equal("18", vm.MeterText);
         Assert.Empty(vm.VisibleItems);
         vm.OutputPath = "another-sm-pack";
         vm.RateText = "0.9";
@@ -63,13 +62,11 @@ public sealed class ConverterStateTests
             vm.FollowOsu = false;
             vm.IncludeFollowedChart = false;
             vm.StrictSync = false;
-            vm.MeterText = "21";
             var loaded = ConfigStore.Load(path);
             Assert.Equal("existing-songs", loaded.SongsDir);
             var restarted = new StepManiaViewModel();
             restarted.LoadPreferences(loaded.Converter, () => { });
             Assert.True(restarted.IsOsuToSm);
-            Assert.Equal("21", restarted.MeterText);
             Assert.False(restarted.StrictSync);
             Assert.False(restarted.FollowOsu);
             Assert.False(restarted.IncludeFollowedChart);
@@ -115,4 +112,31 @@ public sealed class ConverterStateTests
         Assert.False(vm.SetDirectionOsuToSmCommand.CanExecute(null));
         Assert.False(vm.SetDirectionSmToOsuCommand.CanExecute(null));
     }
+    [Fact]
+    public void MsdChoicesPersistAndChordjackWarningTracksSelectedVersion()
+    {
+        var preferences = new ConverterPreferences();
+        var vm = new StepManiaViewModel();
+        vm.LoadPreferences(preferences, () => { });
+        Assert.True(vm.IncludeMsd);
+        Assert.Equal("0.72.3", vm.MsdVersion);
+        Assert.False(vm.ShowChordjackWarning);
+        vm.MsdVersion = "0.75.0";
+        Assert.True(vm.ShowChordjackWarning);
+        vm.MsdPlacement = "Custom template";
+        vm.MsdCustomTemplate = "Level {msd} - {diff}";
+        Assert.Contains("Level 24.56 - Hard x1.2", vm.MsdNamePreview);
+        vm.Direction = ConversionDirection.OsuToSm;
+        vm.Direction = ConversionDirection.SmToOsu;
+        Assert.Equal("0.75.0", vm.MsdVersion);
+        Assert.Equal("Level {msd} - {diff}", vm.MsdNameTemplate);
+        var fresh = new StepManiaViewModel();
+        fresh.LoadPreferences(preferences, () => { });
+        Assert.Equal("0.75.0", fresh.MsdVersion);
+        Assert.True(fresh.ShowChordjackWarning);
+        Assert.True(fresh.IsCustomMsdTemplate);
+        fresh.MsdVersion = "0.73.0";
+        Assert.False(fresh.ShowChordjackWarning);
+    }
+
 }

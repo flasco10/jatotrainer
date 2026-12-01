@@ -39,3 +39,9 @@ configuration; the installer ships the build configuration report
 (FFMPEG-BUILD.txt) and the upstream license texts (licenses/).
 https://ffmpeg.org/releases/ffmpeg-7.1.5.tar.xz
 https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz
+
+The StepMania-to-osu! converter bundles Etterna MinaCalc (MIT), built as three
+independent native libraries. Source snapshots, original licenses, provenance
+and the standalone build recipe are in vendor/minacalc. See its README.md for
+the exact 0.72.3, 0.73.0 test-build and 0.75.0 commits. Upstream:
+https://github.com/etternagame/etterna

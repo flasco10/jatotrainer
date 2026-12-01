@@ -190,3 +190,5 @@ v2/**/bin/
 v2/**/obj/
 *.nupkg
 *.snupkg
+# Bundle native calculator libraries with the source project.
+!vendor/minacalc/native/linux-x64/*.so

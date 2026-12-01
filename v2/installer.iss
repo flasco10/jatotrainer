@@ -48,6 +48,8 @@ Source: "dist\win-x64\ffmpeg.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "dist\win-x64\FFMPEG-BUILD.txt"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "dist\win-x64\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion recursesubdirs skipifsourcedoesntexist
 
+Source: "dist\win-x64\minacalc\*"; DestDir: "{app}\minacalc"; Flags: ignoreversion recursesubdirs
+
 [Icons]
 Name: "{group}\jatotrainer"; Filename: "{app}\jatotrainer.exe"; WorkingDir: "{app}"
 Name: "{autodesktop}\jatotrainer"; Filename: "{app}\jatotrainer.exe"; WorkingDir: "{app}"; Tasks: desktopicon

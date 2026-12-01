@@ -1,10 +1,12 @@
 using Jatotrainer.Core.Builders;
+using Jatotrainer.Core.Difficulty;
 
 namespace Jatotrainer.Core.Config;
 
 // Stored in the user profile, outside the installation directory and independent of app version.
 public sealed class ConverterPreferences
 {
+    public int DefaultOptionsVersion { get; set; }
     public ConversionDirection Direction { get; set; }
     public bool FollowOsu { get; set; } = true;
     public bool IncludeFollowedChart { get; set; } = true;
@@ -24,10 +26,13 @@ public sealed class ConverterProfile
     public bool Pitch { get; set; } = true;
     public string OdText { get; set; } = "8";
     public string HpText { get; set; } = "5";
-    public string MeterText { get; set; } = "12";
     public bool StrictSync { get; set; } = true;
-    public bool Approximate { get; set; }
-    public bool IncludeExternalAssets { get; set; }
+    public bool Approximate { get; set; } = true;
+    public bool IncludeExternalAssets { get; set; } = true;
+    public bool IncludeMsd { get; set; } = true;
+    public string MsdVersion { get; set; } = MsdCalculator.DefaultVersion;
+    public string MsdPlacement { get; set; } = "Prefix";
+    public string MsdCustomTemplate { get; set; } = MsdCalculator.SuffixTemplate;
     public List<ConverterCatalogSelection> Catalog { get; set; } = new();
 }
 

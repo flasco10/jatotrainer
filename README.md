@@ -88,6 +88,14 @@ Each direction remembers its own source, scanned charts, checked selections, fil
 - **.sm / .ssc → .osz:** defaults to Downloads. After export, **Open in osu!** imports the generated packages.
 - **.osu → .ssc:** choose a StepMania pack folder; each beatmap set is exported into its own song folder with its assets. **Follow osu!** adds the mania chart selected in osu!stable through a beatmap card at the bottom of the list. Uncheck **Include chart** to convert only the manually selected entries. The card slides in and out when switching direction.
 
+For **.sm / .ssc → .osz**, **Add MSD to difficulty name** rates 4K charts with a bundled Etterna calculator. Choose **0.72.3** (default), **0.73.0**, or **0.75.0**. The 0.75.0 option shows a warning that it is not recommended for chordjack. Other key counts export without MSD and show a warning.
+
+Choose **Prefix**, **Suffix**, or **Custom template** to place the rating. Templates use `{msd}` for the rating to two decimal places and `{diff}` for the original difficulty name, including any conversion rate. For example, `{diff} [{msd} MSD]` produces `Hard x1.2 [24.56 MSD]`. Calculator, placement and template choices are saved with the converter settings. MSD reflects the exported note timings at the selected rate.
+
+**Include external attachments within pack** and **Allow gameplay approximations** are enabled by default. This update applies the new defaults once to existing converter profiles; subsequent changes remain saved. The SM Meter control has been removed, and exported StepMania charts use the converter's standard meter value.
+
+If an export fails, a warning panel appears above the export button with the error details and relevant recovery advice. Timing-drift failures recommend disabling **Strict sync**; note collisions and unsupported keysounds receive different advice. **Apply suggested options** changes only the recommended options and leaves the retry to you. Successful exports from a partially failed batch remain available.
+
 Use **Rescan** after adding or moving source charts to refresh the saved list.
 
 ![StepMania tab](docs/screenshot-stepmania.png)
