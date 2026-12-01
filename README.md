@@ -127,7 +127,7 @@ No, they're edits of other people's maps. Keep them for practice.
 
 ## Building
 
-C# / .NET 8 with Avalonia. The code is in [`v2/`](v2).
+C# / .NET 8 with Avalonia. The code is in [`v2/`](v2). Step-by-step instructions for building the installer are in [docs/BUILDING-INSTALLER.md](docs/BUILDING-INSTALLER.md).
 
 You need the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0). [MSYS2](https://www.msys2.org/) for building FFmpeg, [Inno Setup 6](https://jrsoftware.org/isdl.php) for the installer.
 
