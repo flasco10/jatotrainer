@@ -1,5 +1,8 @@
 using System.Collections.ObjectModel;
-using System.Diagnostics;
+using System.ComponentModel;
+using Avalonia.Media.Imaging;
+using Jatotrainer.Core.Config;
+using Jatotrainer.Core.Models;
 using System.Globalization;
 using System.Text;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -43,6 +46,171 @@ public sealed partial class StepManiaViewModel : ObservableObject
     private string? _songsDir;
     private string? _ffmpegPath;
     private string? _lastOutputFolder;
+    private ConversionDirection _resultDirection;
+    private List<string> _resultPaths = new();
+    private ConverterPreferences _preferences = new();
+    private Action? _savePreferences;
+    private bool _restoring;
+    private bool _following;
+    private bool _disposed;
+    private string? _followPath;
+    private ConversionCatalogEntry? _followedEntry;
+
+    [ObservableProperty] private bool _followOsu = true;
+    [ObservableProperty] private bool _includeFollowedChart = true;
+    [ObservableProperty] private string _followedTitle = "Select a mania chart in osu!";
+    [ObservableProperty] private string _followedMeta = "Follow osu! to add the selected beatmap to this conversion.";
+    [ObservableProperty] private Bitmap? _followedBackground;
+    public string ResultOpenLabel => _resultDirection == ConversionDirection.SmToOsu ? "Open in osu! ↗" : "Open folder ↗";
+    public string OutputLabel => IsSmToOsu ? "Save .osz packages to" : "StepMania pack folder";
+    public string OutputHint => IsSmToOsu ? "Save packages here, then open them in osu!." : "Each beatmap set gets its own song folder with .ssc, audio and artwork.";
+
+    public void LoadPreferences(ConverterPreferences preferences, Action save)
+    {
+        _restoring = true;
+        _preferences = preferences;
+        _savePreferences = save;
+        FollowOsu = preferences.FollowOsu;
+        IncludeFollowedChart = preferences.IncludeFollowedChart;
+        Direction = preferences.Direction;
+        RestoreProfile();
+        _restoring = false;
+    }
+
+    private ConverterProfile CurrentProfile => IsSmToOsu ? _preferences.SmToOsu : _preferences.OsuToSm;
+
+    private void CaptureProfile(ConverterProfile profile)
+    {
+        profile.SourcePath = SourcePath;
+        profile.OutputPath = OutputPath;
+        profile.FilterText = FilterText;
+        profile.RateText = RateText;
+        profile.Pitch = Pitch;
+        profile.OdText = OdText;
+        profile.HpText = HpText;
+        profile.MeterText = MeterText;
+        profile.StrictSync = StrictSync;
+        profile.Approximate = Approximate;
+        profile.IncludeExternalAssets = IncludeExternalAssets;
+        profile.Catalog = _allItems.Select(i => new ConverterCatalogSelection(i.Entry, i.IsSelected)).ToList();
+    }
+
+    private void RestoreProfile()
+    {
+        var p = CurrentProfile;
+        _allItems.Clear();
+        foreach (var item in p.Catalog)
+            _allItems.Add(new ConversionCatalogItem(item.Entry, OnSelectionCountChanged, item.IsSelected));
+        SourcePath = p.SourcePath;
+        OutputPath = p.OutputPath;
+        RateText = p.RateText;
+        Pitch = p.Pitch;
+        OdText = p.OdText;
+        HpText = p.HpText;
+        MeterText = p.MeterText;
+        StrictSync = p.StrictSync;
+        Approximate = p.Approximate;
+        IncludeExternalAssets = p.IncludeExternalAssets;
+        FilterText = p.FilterText;
+        ApplyFilter();
+        OnSelectionCountChanged();
+    }
+
+    private void SavePreferences()
+    {
+        if (_restoring) return;
+        CaptureProfile(CurrentProfile);
+        _preferences.Direction = Direction;
+        _preferences.FollowOsu = FollowOsu;
+        _preferences.IncludeFollowedChart = IncludeFollowedChart;
+        _savePreferences?.Invoke();
+    }
+
+    protected override void OnPropertyChanged(PropertyChangedEventArgs e)
+    {
+        base.OnPropertyChanged(e);
+        if (e.PropertyName is nameof(SourcePath) or nameof(OutputPath) or nameof(FilterText)
+            or nameof(RateText) or nameof(Pitch) or nameof(OdText) or nameof(HpText)
+            or nameof(MeterText) or nameof(StrictSync) or nameof(Approximate)
+            or nameof(IncludeExternalAssets) or nameof(FollowOsu) or nameof(IncludeFollowedChart))
+            SavePreferences();
+    }
+
+    private List<ConversionCatalogEntry> SelectedEntries()
+    {
+        var entries = _allItems.Where(i => i.IsSelected).Select(i => i.Entry).ToList();
+        if (IsOsuToSm && FollowOsu && IncludeFollowedChart && _followedEntry is not null)
+            entries.Add(_followedEntry);
+        return entries.DistinctBy(e => (e.Path, e.ChartIndex)).ToList();
+    }
+
+    partial void OnFollowOsuChanged(bool value) => RefreshSelectionCount();
+    partial void OnIncludeFollowedChartChanged(bool value) => RefreshSelectionCount();
+
+    // Uses the existing osu! poller, independently of the rate changer's follow switch.
+    public async Task ObserveOsuSelectionAsync(OsuSelection? selection)
+    {
+        if (_disposed || !FollowOsu || !IsOsuToSm || IsBusy || _following) return;
+        if (selection is null)
+        {
+            _followPath = null;
+            _followedEntry = null;
+            FollowedTitle = "Select a mania chart in osu!";
+            FollowedMeta = "Start osu!stable and select a chart to follow it here.";
+            FollowedBackground?.Dispose();
+            FollowedBackground = null;
+            RefreshSelectionCount();
+            return;
+        }
+        _following = true;
+        try
+        {
+            var songs = _songsDir;
+            var result = await Task.Run(() =>
+            {
+                var path = selection.Path;
+                if (string.IsNullOrWhiteSpace(path) && !string.IsNullOrWhiteSpace(selection.Folder) && !string.IsNullOrWhiteSpace(selection.File))
+                {
+                    var baseDir = selection.SongsDir ?? songs;
+                    if (Path.IsPathRooted(selection.Folder)) path = Path.Combine(selection.Folder, selection.File);
+                    else if (!string.IsNullOrWhiteSpace(baseDir)) path = Path.Combine(baseDir, selection.Folder, selection.File);
+                }
+                if (path is null) return (Path: (string?)null, Entry: (ConversionCatalogEntry?)null, Background: (Bitmap?)null);
+                if (path == _followPath) return (Path: path, Entry: _followedEntry, Background: (Bitmap?)null);
+                var (entries, _) = StepManiaConverter.Catalog(path, ConversionDirection.OsuToSm);
+                Bitmap? bg = null;
+                try
+                {
+                    var bgPath = OsuFile.FindBackgroundPath(path);
+                    if (bgPath is not null && File.Exists(bgPath))
+                    {
+                        using var stream = File.OpenRead(bgPath);
+                        bg = Bitmap.DecodeToWidth(stream, 900);
+                    }
+                }
+                catch { /* Artwork is optional. */ }
+                return (Path: path, Entry: entries.FirstOrDefault(), Background: bg);
+            });
+            if (_disposed || !FollowOsu || !IsOsuToSm) { result.Background?.Dispose(); return; }
+            if (result.Path == _followPath && result.Path is not null) return;
+            _followPath = result.Path;
+            _followedEntry = result.Entry;
+            var old = FollowedBackground;
+            FollowedBackground = result.Background;
+            old?.Dispose();
+            FollowedTitle = result.Entry is { } entry ? $"{entry.Artist} - {entry.Title}" : "No mania chart detected";
+            FollowedMeta = result.Entry is { } item ? $"{item.Keys}K · [{item.Version}] · {item.Creator}" : "Select an osu!mania difficulty to convert.";
+            RefreshSelectionCount();
+        }
+        catch (Exception ex) { FollowedMeta = $"Could not read selected chart: {ex.Message}"; }
+        finally { _following = false; }
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        FollowedBackground?.Dispose();
+    }
 
     public ObservableCollection<ConversionCatalogItem> VisibleItems { get; } = new();
 
@@ -58,6 +226,7 @@ public sealed partial class StepManiaViewModel : ObservableObject
     [ObservableProperty] private string _meterText = "12";
     [ObservableProperty] private bool _strictSync = true;
     [ObservableProperty] private bool _approximate;
+    [ObservableProperty] private bool _includeExternalAssets;
 
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private double _progressValue;
@@ -71,7 +240,7 @@ public sealed partial class StepManiaViewModel : ObservableObject
     public bool IsSmToOsu => Direction == ConversionDirection.SmToOsu;
     public bool IsOsuToSm => Direction == ConversionDirection.OsuToSm;
     public bool IsCatalogEmpty => VisibleItems.Count == 0;
-    public int SelectedCount => _allItems.Count(i => i.IsSelected);
+    public int SelectedCount => SelectedEntries().Count;
     public string ConvertButtonLabel => IsBusy
         ? "Converting…"
         : IsSmToOsu
@@ -89,21 +258,28 @@ public sealed partial class StepManiaViewModel : ObservableObject
     {
         _songsDir = songsDir;
         _ffmpegPath = ffmpegPath;
-        if (string.IsNullOrWhiteSpace(OutputPath) && !string.IsNullOrWhiteSpace(songsDir) && Directory.Exists(songsDir))
-            OutputPath = songsDir;
+    }
+
+    partial void OnDirectionChanging(ConversionDirection value)
+    {
+        if (!_restoring) CaptureProfile(CurrentProfile);
     }
 
     partial void OnDirectionChanged(ConversionDirection value)
     {
         OnPropertyChanged(nameof(IsSmToOsu));
         OnPropertyChanged(nameof(IsOsuToSm));
-        OnPropertyChanged(nameof(ConvertButtonLabel));
-        _allItems.Clear();
-        VisibleItems.Clear();
-        OnPropertyChanged(nameof(IsCatalogEmpty));
-        OnSelectionCountChanged();
-        if (value == ConversionDirection.OsuToSm && string.IsNullOrWhiteSpace(SourcePath) && !string.IsNullOrWhiteSpace(_songsDir))
-            SourcePath = _songsDir;
+        OnPropertyChanged(nameof(OutputLabel));
+        OnPropertyChanged(nameof(OutputHint));
+        if (_restoring) return;
+        _restoring = true;
+        RestoreProfile();
+        ShowResultCard = false;
+        StatusText = "";
+        LogText = "";
+        ProgressLabel = "Choose charts to convert";
+        _restoring = false;
+        SavePreferences();
     }
 
     partial void OnFilterTextChanged(string value) => ApplyFilter();
@@ -113,19 +289,27 @@ public sealed partial class StepManiaViewModel : ObservableObject
         OnPropertyChanged(nameof(ConvertButtonLabel));
         ConvertSelectedCommand.NotifyCanExecuteChanged();
         ScanSourceCommand.NotifyCanExecuteChanged();
+        SetDirectionSmToOsuCommand.NotifyCanExecuteChanged();
+        SetDirectionOsuToSmCommand.NotifyCanExecuteChanged();
     }
 
     private void OnSelectionCountChanged()
+    {
+        RefreshSelectionCount();
+        SavePreferences();
+    }
+
+    private void RefreshSelectionCount()
     {
         OnPropertyChanged(nameof(SelectedCount));
         OnPropertyChanged(nameof(ConvertButtonLabel));
         ConvertSelectedCommand.NotifyCanExecuteChanged();
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanScan))]
     private void SetDirectionSmToOsu() => Direction = ConversionDirection.SmToOsu;
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanScan))]
     private void SetDirectionOsuToSm() => Direction = ConversionDirection.OsuToSm;
 
     [RelayCommand]
@@ -248,6 +432,7 @@ public sealed partial class StepManiaViewModel : ObservableObject
     [RelayCommand]
     private void SelectNone()
     {
+        if (IsOsuToSm && FollowOsu) IncludeFollowedChart = false;
         foreach (var item in _allItems)
             item.IsSelected = false;
         OnSelectionCountChanged();
@@ -258,7 +443,7 @@ public sealed partial class StepManiaViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanConvert))]
     private async Task ConvertSelectedAsync()
     {
-        var selected = _allItems.Where(i => i.IsSelected).Select(i => i.Entry).ToList();
+        var selected = SelectedEntries();
         if (selected.Count == 0)
             return;
 
@@ -299,6 +484,7 @@ public sealed partial class StepManiaViewModel : ObservableObject
                 Meter = meter,
                 StrictSync = StrictSync,
                 Approximate = Approximate,
+                IncludeExternalAssets = IncludeExternalAssets,
                 FfmpegPath = _ffmpegPath
             };
 
@@ -325,7 +511,10 @@ public sealed partial class StepManiaViewModel : ObservableObject
             }
             LogText = sb.ToString().Trim();
 
-            _lastOutputFolder = OutputPath;
+            _lastOutputFolder = req.OutputDir;
+            _resultDirection = req.Direction;
+            _resultPaths = result.OutputPaths.ToList();
+            OnPropertyChanged(nameof(ResultOpenLabel));
             ProgressValue = 1.0;
             ProgressLabel = "Conversion finished · 100%";
 
@@ -367,8 +556,23 @@ public sealed partial class StepManiaViewModel : ObservableObject
     [RelayCommand]
     private void OpenOutputFolder()
     {
-        if (!string.IsNullOrEmpty(_lastOutputFolder) && Directory.Exists(_lastOutputFolder))
-            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{_lastOutputFolder}\"") { UseShellExecute = true });
+        if (_resultDirection == ConversionDirection.SmToOsu)
+        {
+            var sent = 0;
+            foreach (var path in _resultPaths.Where(File.Exists))
+            {
+                if (OsuImport.Send(path, _songsDir)) { sent++; continue; }
+                try
+                {
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });
+                    sent++;
+                }
+                catch { }
+            }
+            StatusText = sent > 0 ? $"Opened {sent} package(s) in osu!." : "Could not open osu!. Check your osu! folder or .osz file association.";
+        }
+        else if (!ShellHelper.OpenFolder(_lastOutputFolder))
+            StatusText = "The export folder is no longer available.";
     }
 
     [RelayCommand]

@@ -76,6 +76,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public MainViewModel()
     {
         _config = ConfigStore.Load();
+        StepMania.LoadPreferences(_config.Converter, () => ConfigStore.Save(_config));
         SongsDir = SongsScanner.NormalizeSongsDir(_config.SongsDir) ?? SongsScanner.FindSongsFolder();
         Preview.RefreshSkins(SongsDir);
         Preview.LoadPreferences(_config.PreviewNoteSpeed, _config.PreviewDimOpacity, _config.PreviewVolume, _config.PreviewSkinName);
@@ -159,7 +160,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _isCompactActive;
 
     [ObservableProperty] private string _cardTitle = "Choose a chart to begin";
-    [ObservableProperty] private string _cardDifficulty = "Your chart. Your pace.";
+    [ObservableProperty] private string _cardDifficulty = "";
     [ObservableProperty] private string _cardMapper = "";
     [ObservableProperty] private Bitmap? _cardBackground;
     [ObservableProperty] private IReadOnlyList<BadgeItem> _cardBadges = [];
@@ -270,8 +271,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             StatusText = msg;
         }
 
-        if (FollowOsu)
-            StartFollowLoop();
+        StartFollowLoop();
         if (!_config.DisableUpdateCheck)
             _ = CheckForUpdateAsync();
     }
@@ -387,7 +387,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (value is null)
         {
             CardTitle = "Choose a chart to begin";
-            CardDifficulty = "Your chart. Your pace.";
+            CardDifficulty = "";
             CardMapper = "";
             CardBackground = null;
         }
@@ -505,10 +505,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             _config.FollowOsu = value;
             ConfigStore.Save(_config);
         }
-        if (value)
-            StartFollowLoop();
-        else
-            StopFollowLoop();
+        // The converter has an independent follow switch; keep the shared poller alive.
+        if (value) StartFollowLoop();
     }
 
     private void LoadBackgroundAsync(string osuPath)
@@ -1009,6 +1007,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 if (cts.Token.IsCancellationRequested)
                     return;
 
+                var selection = sel;
+                Dispatcher.UIThread.Post(() => _ = StepMania.ObserveOsuSelectionAsync(selection));
+
                 if (sel is null)
                 {
                     if (!warned)
@@ -1274,6 +1275,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         Preview.PreferencesChanged -= SavePreviewPreferences;
         Preview.Dispose();
+        StepMania.Dispose();
         _searchDebounceCts?.Cancel();
         StopFollowLoop();
         _memoryService.Dispose();

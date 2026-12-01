@@ -83,6 +83,13 @@ Same name with a different difficulty name adds another difficulty to the same m
 
 Converts between osu!mania and StepMania (`.sm`, `.ssc`), one chart or a whole folder. Anything that doesn't convert exactly shows up in the log.
 
+Each direction remembers its own source, scanned charts, checked selections, filter, destination and conversion options. These settings survive restarts and app updates in the existing user settings file.
+
+- **.sm / .ssc → .osz:** defaults to Downloads. After export, **Open in osu!** imports the generated packages.
+- **.osu → .ssc:** choose a StepMania pack folder; each beatmap set is exported into its own song folder with its assets. **Follow osu!** adds the mania chart selected in osu!stable through a beatmap card at the bottom of the list. Uncheck **Include chart** to convert only the manually selected entries. The card slides in and out when switching direction.
+
+Use **Rescan** after adding or moving source charts to refresh the saved list.
+
 ![StepMania tab](docs/screenshot-stepmania.png)
 
 ## Compact mode
@@ -126,3 +133,12 @@ Pushing a `v*` tag builds everything on GitHub Actions and publishes a release.
 ## License
 
 GPL-3.0-or-later, see [LICENSE](LICENSE). Older MIT grants are in [JATOTRAINER-MIT-NOTICE.txt](JATOTRAINER-MIT-NOTICE.txt), third-party licenses in [THIRD_PARTY.md](THIRD_PARTY.md).
+
+StepMania conversion resolves tagged audio and artwork relative to the chart file.
+Turn on **Include external attachments within pack** to also use shared files in
+its parent pack folder. External attachments are skipped by default. Missing or
+unreadable artwork produces a warning. Required audio must resolve successfully.
+Filename searches accept a unique match only and exclude symbolic links and
+junctions. When artwork tags are empty, a local image with `bg` or `background`
+in its name is preferred, followed by the largest image by file size. Artwork is
+copied into the package and its event filename is updated automatically.

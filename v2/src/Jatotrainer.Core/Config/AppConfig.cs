@@ -9,6 +9,7 @@ namespace Jatotrainer.Core.Config;
 
 public sealed class AppConfig
 {
+    public ConverterPreferences Converter { get; set; } = new();
     public string? SongsDir { get; set; }
     public string Rates { get; set; } = "1.1, 1.2, 1.3";
     public string Format { get; set; } = RateBuilder.DefaultFormat;

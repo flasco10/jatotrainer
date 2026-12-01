@@ -43,6 +43,7 @@ public sealed class ConversionBatchRequest
     public int Meter { get; init; } = 12;
     public bool StrictSync { get; init; } = true;
     public bool Approximate { get; init; }
+    public bool IncludeExternalAssets { get; init; }
     public string? FfmpegPath { get; init; }
 }
 
@@ -204,7 +205,8 @@ public static class StepManiaConverter
         double rate = 1.0,
         double od = 8.0,
         double hp = 5.0,
-        bool approximate = false)
+        bool approximate = false,
+        bool includeExternalAssets = false)
     {
         var song = SmParser.ParseFile(entry.Path);
         if (entry.ChartIndex < 0 || entry.ChartIndex >= song.Charts.Count)
@@ -393,20 +395,30 @@ public static class StepManiaConverter
                 music = Path.GetFileName(candidates[0]);
         }
 
-        var audio = ResolveAsset(folder, music, required: true)
+        var audio = SmAssetResolver.Resolve(folder, music, required: true, includeExternalAssets, warnings)
             ?? throw new FileNotFoundException("Chart has no music filename");
 
-        var bgName = NullIfEmpty(song.GetTag("BACKGROUND"))
-                     ?? NullIfEmpty(song.GetTag("JACKET"))
-                     ?? NullIfEmpty(song.GetTag("BANNER"));
-        var background = ResolveAsset(folder, bgName, required: false);
-        if (background is not null && !ImageExts.Contains(Path.GetExtension(background)))
+        string? background = null;
+        var hasArtworkTag = false;
+        foreach (var tag in new[] { "BACKGROUND", "JACKET", "BANNER" })
         {
-            warnings.Add("Non-image background omitted");
-            background = null;
+            var name = NullIfEmpty(chart.GetTag(tag)) ?? NullIfEmpty(song.GetTag(tag));
+            if (name is null) continue;
+            hasArtworkTag = true;
+            var asset = SmAssetResolver.Resolve(folder, name, required: false, includeExternalAssets, warnings);
+            if (asset is not null && !ImageExts.Contains(Path.GetExtension(asset)))
+            {
+                warnings.Add($"Non-image {tag} attachment omitted: {name}");
+                continue;
+            }
+            background ??= asset;
         }
-        if (bgName is not null && background is null)
-            warnings.Add("Background asset missing; exported without a background");
+        if (!hasArtworkTag)
+            background = SmAssetResolver.Resolve(folder, null, required: false, includeExternalAssets, warnings, detectImage: true);
+        if (hasArtworkTag && background is null)
+            warnings.Add("Background asset missing or skipped; exported without a background");
+        if (!string.IsNullOrWhiteSpace(song.GetTag("CDTITLE")))
+            warnings.Add("CDTitle omitted; osu!mania export uses a single static background");
         if (!string.IsNullOrWhiteSpace(song.GetTag("BGCHANGES")))
             warnings.Add("Dynamic background events flattened to the static background");
 
@@ -696,7 +708,7 @@ public static class StepManiaConverter
             try
             {
                 if (request.Direction == ConversionDirection.SmToOsu)
-                    smModels.Add(BuildSmToOsuModel(info, request.Rate, request.Od, request.Hp, request.Approximate));
+                    smModels.Add(BuildSmToOsuModel(info, request.Rate, request.Od, request.Hp, request.Approximate, request.IncludeExternalAssets));
                 else
                     osuModels.Add(BuildOsuToSmModel(info, request.Rate, request.StrictSync, request.Meter, request.Approximate));
             }
@@ -776,7 +788,7 @@ public static class StepManiaConverter
                             return name;
                         }
 
-                        var bgFile = CopyOrConvertBg(first.BackgroundPath, folder);
+                        var bgFile = CopyOptionalBackground(first.BackgroundPath, folder, warnings);
                         foreach (var m in models)
                         {
                             var audioName = await PrepareAudioAsync(m.AudioPath, m.PadSeconds);
@@ -932,7 +944,7 @@ public static class StepManiaConverter
                             return name;
                         }
 
-                        var bgFile = CopyOrConvertBg(first.BackgroundPath, folder);
+                        var bgFile = CopyOptionalBackground(first.BackgroundPath, folder, warnings);
                         var merged = first.Song;
                         merged.Charts.Clear();
                         merged.Tags["MUSIC"] = await PrepareAudioAsync(first.AudioPath);
@@ -1034,22 +1046,44 @@ public static class StepManiaConverter
         return new ConversionBatchResult(paths, warnings, failures, request.Entries.Count - failures.Count);
     }
 
-    private static string CopyOrConvertBg(string? bgPath, string folder)
+    private static string CopyOptionalBackground(string? bgPath, string folder, List<string> warnings)
     {
-        if (string.IsNullOrEmpty(bgPath) || !File.Exists(bgPath))
+        if (string.IsNullOrEmpty(bgPath))
             return "";
-
-        var ext = Path.GetExtension(bgPath).ToLowerInvariant();
-        if (ext is ".png" or ".jpg" or ".jpeg" or ".bmp")
+        try
         {
-            var name = "background" + ext;
-            File.Copy(bgPath, Path.Combine(folder, name), overwrite: true);
+            var ext = Path.GetExtension(bgPath).ToLowerInvariant();
+            var convert = ext is not (".png" or ".jpg" or ".jpeg" or ".bmp");
+            var stem = string.Concat(Path.GetFileNameWithoutExtension(bgPath)
+                .Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
+            // Commas and quotes delimit osu! event fields.
+            stem = stem.Replace(',', '_').Replace('"', '_');
+            if (string.IsNullOrWhiteSpace(stem)) stem = "background";
+            var outputExt = convert ? ".png" : ext;
+            var name = stem + outputExt;
+            var suffix = 2;
+            while (Directory.EnumerateFileSystemEntries(folder)
+                       .Any(p => string.Equals(Path.GetFileName(p), name, StringComparison.OrdinalIgnoreCase)))
+                name = $"{stem} {suffix++}{outputExt}";
+            var destination = Path.Combine(folder, name);
+            if (convert)
+            {
+                using var img = ImageFiles.Load(bgPath);
+                ImageFiles.SavePng(img, destination);
+            }
+            else
+            {
+                // Validate optional artwork before packaging it.
+                using var img = ImageFiles.Load(bgPath);
+                File.Copy(bgPath, destination);
+            }
             return name;
         }
-
-        using var img = ImageFiles.Load(bgPath);
-        ImageFiles.SavePng(img, Path.Combine(folder, "background.png"));
-        return "background.png";
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            warnings.Add($"Background omitted ({Path.GetFileName(bgPath)}): {ex.Message}");
+            return "";
+        }
     }
 
     private static string? ResolveAsset(string folder, string? name, bool required)

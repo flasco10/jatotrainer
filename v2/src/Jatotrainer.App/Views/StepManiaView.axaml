@@ -26,7 +26,7 @@
         </Grid>
 
         <!-- Source Picker -->
-        <Grid Grid.Row="1" Margin="0,0,0,8" ColumnDefinitions="*,Auto,Auto,Auto">
+        <Grid Grid.Row="1" Margin="0,0,0,8" ColumnDefinitions="*,Auto,Auto,Auto" IsEnabled="{Binding !IsBusy}">
           <TextBox Grid.Column="0" Watermark="Source folder or .sm / .ssc / .osu file… (Enter to load)" Text="{Binding SourcePath}" Margin="0,0,6,0">
             <TextBox.KeyBindings>
               <KeyBinding Gesture="Enter" Command="{Binding ScanSourceCommand}" />
@@ -47,7 +47,7 @@
         </Grid>
 
         <!-- Catalog List + Empty State -->
-        <Grid Grid.Row="3">
+        <Grid Grid.Row="3" RowDefinitions="*,Auto" ClipToBounds="True">
           <ListBox ItemsSource="{Binding VisibleItems}"
                    Background="{StaticResource BgControlBrush}" CornerRadius="{StaticResource RadiusCard}" Padding="6">
             <ListBox.ItemTemplate>
@@ -71,6 +71,36 @@
                          FontSize="11.5" Foreground="#94a3b8" TextWrapping="Wrap" TextAlignment="Center" />
             </StackPanel>
           </Border>
+          <Border x:Name="FollowCardSlot" Grid.Row="1" Height="0" ClipToBounds="True">
+            <Border.Transitions>
+              <Transitions>
+                <DoubleTransition Property="Height" Duration="0:0:0.14" />
+              </Transitions>
+            </Border.Transitions>
+            <Border x:Name="FollowCard" Height="140" VerticalAlignment="Top" Margin="0,10,0,0"
+                    CornerRadius="{StaticResource RadiusCard}" BorderBrush="#3c4568" BorderThickness="1"
+                    Background="{Binding FollowedBackground, Converter={StaticResource ImageFill}}" Opacity="0">
+              <Border.Transitions>
+                <Transitions>
+                  <DoubleTransition Property="Opacity" Duration="0:0:0.12" />
+                  <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.14" />
+                </Transitions>
+              </Border.Transitions>
+              <Border Background="#D90B0F1C" CornerRadius="13" Padding="14,10">
+                <Grid RowDefinitions="Auto,Auto,Auto">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <CheckBox IsEnabled="{Binding !IsBusy}" Content="Follow osu!" IsChecked="{Binding FollowOsu}" FontSize="12" />
+                    <CheckBox Grid.Column="1" Content="Include chart" IsChecked="{Binding IncludeFollowedChart}"
+                              IsEnabled="{Binding FollowOsu}" FontSize="12" />
+                  </Grid>
+                  <TextBlock Grid.Row="1" Text="{Binding FollowedTitle}" FontSize="17" FontWeight="Bold"
+                             Foreground="White" TextTrimming="CharacterEllipsis" Margin="0,8,0,4" />
+                  <TextBlock Grid.Row="2" Text="{Binding FollowedMeta}" FontSize="12" Foreground="#a8b2c5"
+                             TextTrimming="CharacterEllipsis" />
+                </Grid>
+              </Border>
+            </Border>
+          </Border>
         </Grid>
       </Grid>
     </Border>
@@ -80,16 +110,18 @@
             BorderBrush="{StaticResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="{StaticResource RadiusPanel}" Padding="14">
       <Grid RowDefinitions="*,Auto">
         <ScrollViewer Grid.Row="0">
-          <StackPanel Spacing="9" Margin="0,0,4,8">
+          <StackPanel Spacing="9" Margin="0,0,4,8" IsEnabled="{Binding !IsBusy}">
             <TextBlock Text="Conversion settings" FontSize="15" FontWeight="Bold" />
 
             <StackPanel Spacing="3">
-              <TextBlock Text="Output folder" FontSize="11.5" Foreground="#94a3b8" />
+              <TextBlock Text="{Binding OutputLabel}" FontSize="11.5" Foreground="#94a3b8" />
               <Grid ColumnDefinitions="*,Auto">
                 <TextBox Grid.Column="0" Watermark="Output directory…" Text="{Binding OutputPath}" Margin="0,0,6,0" />
                 <Button Grid.Column="1" Classes="subtle" Content="Browse…" Command="{Binding BrowseOutputFolderCommand}" />
               </Grid>
             </StackPanel>
+
+            <TextBlock Text="{Binding OutputHint}" FontSize="11" Foreground="#94a3b8" TextWrapping="Wrap" />
 
             <Grid ColumnDefinitions="*,*">
               <StackPanel Grid.Column="0" Margin="0,0,6,0" Spacing="3">
@@ -115,6 +147,9 @@
               </StackPanel>
             </Grid>
 
+            <CheckBox Content="Include external attachments within pack"
+                      IsChecked="{Binding IncludeExternalAssets}" IsVisible="{Binding IsSmToOsu}"
+                      ToolTip.Tip="Allow shared audio and artwork within the chart folder’s parent pack. Unchecked skips external artwork; external audio must be enabled to convert." FontSize="12" />
             <CheckBox Content="Strict sync (≤ 2.0 ms StepMania tick drift)" IsChecked="{Binding StrictSync}"
                       IsVisible="{Binding IsOsuToSm}" FontSize="12" />
             <CheckBox Content="Allow gameplay approximations (mines / rolls / lifts / hitsounds)"
@@ -151,7 +186,7 @@
                 <TextBlock Text="{Binding ResultTitle}" Foreground="#ecfdf5" FontWeight="Bold" FontSize="12" />
                 <TextBlock Text="{Binding ResultSubtitle}" Foreground="#94a3b8" FontSize="11" TextTrimming="CharacterEllipsis" />
               </StackPanel>
-              <Button Grid.Column="1" Content="Open ↗" Background="#1b4332" Foreground="White"
+              <Button Grid.Column="1" Content="{Binding ResultOpenLabel}" Background="#1b4332" Foreground="White"
                       CornerRadius="{StaticResource RadiusPill}" Padding="10,5" Margin="6,0,4,0"
                       Command="{Binding OpenOutputFolderCommand}" />
               <Button Grid.Column="2" Classes="tab" Content="×" Command="{Binding DismissResultCardCommand}" />
