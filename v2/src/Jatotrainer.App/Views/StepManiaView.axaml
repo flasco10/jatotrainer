@@ -115,6 +115,9 @@
               </StackPanel>
             </Grid>
 
+            <CheckBox Content="Include external attachments within pack"
+                      IsChecked="{Binding IncludeExternalAssets}" IsVisible="{Binding IsSmToOsu}"
+                      ToolTip.Tip="Allow shared audio and artwork within the chart folder’s parent pack. Unchecked skips external artwork; external audio must be enabled to convert." FontSize="12" />
             <CheckBox Content="Strict sync (≤ 2.0 ms StepMania tick drift)" IsChecked="{Binding StrictSync}"
                       IsVisible="{Binding IsOsuToSm}" FontSize="12" />
             <CheckBox Content="Allow gameplay approximations (mines / rolls / lifts / hitsounds)"

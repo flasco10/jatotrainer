@@ -58,6 +58,7 @@ public sealed partial class StepManiaViewModel : ObservableObject
     [ObservableProperty] private string _meterText = "12";
     [ObservableProperty] private bool _strictSync = true;
     [ObservableProperty] private bool _approximate;
+    [ObservableProperty] private bool _includeExternalAssets;
 
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private double _progressValue;
@@ -299,6 +300,7 @@ public sealed partial class StepManiaViewModel : ObservableObject
                 Meter = meter,
                 StrictSync = StrictSync,
                 Approximate = Approximate,
+                IncludeExternalAssets = IncludeExternalAssets,
                 FfmpegPath = _ffmpegPath
             };
 

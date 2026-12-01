@@ -126,3 +126,12 @@ Pushing a `v*` tag builds everything on GitHub Actions and publishes a release.
 ## License
 
 GPL-3.0-or-later, see [LICENSE](LICENSE). Older MIT grants are in [JATOTRAINER-MIT-NOTICE.txt](JATOTRAINER-MIT-NOTICE.txt), third-party licenses in [THIRD_PARTY.md](THIRD_PARTY.md).
+
+StepMania conversion resolves tagged audio and artwork relative to the chart file.
+Turn on **Include external attachments within pack** to also use shared files in
+its parent pack folder. External attachments are skipped by default. Missing or
+unreadable artwork produces a warning. Required audio must resolve successfully.
+Filename searches accept a unique match only and exclude symbolic links and
+junctions. When artwork tags are empty, a local image with `bg` or `background`
+in its name is preferred, followed by the largest image by file size. Artwork is
+copied into the package and its event filename is updated automatically.

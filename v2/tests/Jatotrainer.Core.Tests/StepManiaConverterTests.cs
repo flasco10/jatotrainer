@@ -133,6 +133,84 @@ public sealed class StepManiaConverterTests : IDisposable
         return path;
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExternalBackground_RespectsChoice_AndPackagesMatchingEvent(bool include)
+    {
+        var shared = Path.Combine(_tempDir, "shared.png");
+        File.Copy(Path.Combine(_sourceDir, "bg.png"), shared);
+        var path = WriteSsc();
+        File.WriteAllText(path, File.ReadAllText(path).Replace("#BACKGROUND:bg.png;", "#BACKGROUND:../shared.png;"));
+        var items = StepManiaConverter.Catalog(path, ConversionDirection.SmToOsu).Items;
+        var result = await StepManiaConverter.ConvertBatchAsync(new ConversionBatchRequest
+        {
+            Entries = items, OutputDir = _outputDir, IncludeExternalAssets = include
+        });
+        Assert.Empty(result.Failures);
+        using var zip = ZipFile.OpenRead(Assert.Single(result.OutputPaths));
+        Assert.Equal(include, zip.GetEntry("shared.png") is not null);
+        using var reader = new StreamReader(Assert.Single(zip.Entries, e => e.Name.EndsWith(".osu")).Open());
+        var text = await reader.ReadToEndAsync();
+        Assert.Equal(include, text.Contains("0,0,\"shared.png\",0,0"));
+        if (!include) Assert.NotEmpty(result.Warnings);
+    }
+
+    [Fact]
+    public void MissingTaggedBackground_SearchesPackByFilename()
+    {
+        File.Copy(Path.Combine(_sourceDir, "bg.png"), Path.Combine(_tempDir, "shared.png"));
+        var path = WriteSsc();
+        File.WriteAllText(path, File.ReadAllText(path).Replace("#BACKGROUND:bg.png;", "#BACKGROUND:missing/shared.png;"));
+        var entry = StepManiaConverter.Catalog(path, ConversionDirection.SmToOsu).Items[0];
+        var model = StepManiaConverter.BuildSmToOsuModel(entry, includeExternalAssets: true);
+        Assert.Equal(Path.Combine(_tempDir, "shared.png"), model.BackgroundPath);
+    }
+
+    [Fact]
+    public void EmptyBackground_AutodetectsLocalImage()
+    {
+        var path = WriteSsc();
+        File.WriteAllText(path, File.ReadAllText(path).Replace("#BACKGROUND:bg.png;", "#BACKGROUND:;"));
+        var entry = StepManiaConverter.Catalog(path, ConversionDirection.SmToOsu).Items[0];
+        Assert.Equal(Path.Combine(_sourceDir, "bg.png"), StepManiaConverter.BuildSmToOsuModel(entry).BackgroundPath);
+    }
+
+    [Fact]
+    public void OutsidePackBackground_IsSkipped_AndOutsideAudioFails()
+    {
+        var outside = Path.Combine(Path.GetDirectoryName(_tempDir)!, $"outside-{Guid.NewGuid():N}.png");
+        File.Copy(Path.Combine(_sourceDir, "bg.png"), outside);
+        try
+        {
+            var path = WriteSsc();
+            var text = File.ReadAllText(path).Replace("#BACKGROUND:bg.png;", $"#BACKGROUND:{outside};");
+            File.WriteAllText(path, text);
+            var entry = StepManiaConverter.Catalog(path, ConversionDirection.SmToOsu).Items[0];
+            var model = StepManiaConverter.BuildSmToOsuModel(entry, includeExternalAssets: true);
+            Assert.Null(model.BackgroundPath);
+            Assert.NotEmpty(model.Warnings);
+            File.WriteAllText(path, text.Replace("#MUSIC:music.wav;", $"#MUSIC:{outside};"));
+            Assert.Throws<FileNotFoundException>(() => StepManiaConverter.BuildSmToOsuModel(entry, includeExternalAssets: true));
+        }
+        finally { File.Delete(outside); }
+    }
+
+    [Fact]
+    public async Task CorruptBackground_DoesNotRejectChart()
+    {
+        var path = WriteSsc();
+        File.WriteAllText(Path.Combine(_sourceDir, "bg.png"), "invalid image");
+        var result = await StepManiaConverter.ConvertBatchAsync(new ConversionBatchRequest
+        {
+            Entries = StepManiaConverter.Catalog(path, ConversionDirection.SmToOsu).Items,
+            OutputDir = _outputDir
+        });
+        Assert.Empty(result.Failures);
+        Assert.Single(result.OutputPaths);
+        Assert.Contains(result.Warnings, w => w.Contains("Background omitted"));
+    }
+
     [Fact]
     public async Task SmToOsu_ConvertsBpmHoldsUnicode_AndExportsFlatOsz()
     {
