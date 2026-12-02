@@ -38,6 +38,14 @@ The same tab can convert note types, on its own or together with a rate:
 - LN → Notes: long notes become normal notes (only the head, head and tail, or a stream along the hold).
 - Notes → LN: notes become long notes that last until the next note in the column. Gap sets how early they end.
 
+### MSD names and base difficulty
+
+Add `{msd}` to the rate changer's difficulty-name format, for example `{diff} ({rate}x) [{msd} MSD]`. Click **Add MSD**, immediately to the left of **Presets**, to insert the placeholder and open the MSD options panel. Adding `{msd}` manually or selecting a preset containing it opens the same panel automatically. The panel stays visible while the placeholder is present; **Remove** removes the MSD placeholder/label and hides the panel. Calculator and base-difficulty options live inside this panel rather than taking extra rows in the audio settings. Choose 0.72.3 (default), 0.73.0 or 0.75.0; the latter shows the chordjack warning. Each 4K rating is calculated from the generated notes after rate and LN transformations.
+
+Enable **Include base difficulty (1.0x)** to update the selected source difficulty's name in place, using its separate preset or custom name format. It preserves the original notes, timing, audio reference, IDs and other settings. With no rates selected, **Update base MSD** changes only that source name. A small metadata history comment allows later updates to replace the previous MSD name, including custom formats, rather than nesting labels. If the source file changes during generation, the base update is refused so that edit is kept.
+
+The Rates selection card and the StepMania converter's Follow osu! card show the current chart's base MSD without the calculator version. MSD always uses a decimal point, including on systems configured to use decimal commas. Calculation runs in the background, with cached results keyed by note data and calculator version. Unsupported key counts show **4K only** instead of a rating. Naming options and the base-name format are saved between sessions.
+
 ## Preview
 
 Preview notes plays the map with your osu! skin, at the rate you picked. Space plays and pauses, the arrow keys seek, F3 and F4 change scroll speed.

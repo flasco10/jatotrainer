@@ -287,22 +287,25 @@
 
               <!-- Section 2: Difficulty & Audio -->
               <Border Classes="section">
-                <StackPanel Spacing="8">
+                <StackPanel Spacing="10">
                   <TextBlock Text="DIFFICULTY &amp; AUDIO" FontSize="11" FontWeight="Bold" Foreground="#94a3b8" />
-                  <Grid ColumnDefinitions="*,Auto">
+                  <Grid ColumnDefinitions="*,Auto,Auto">
                     <TextBox Grid.Column="0" Text="{Binding FormatText}" Margin="0,0,8,0" />
-                    <Button Grid.Column="1" x:Name="PresetButton" Classes="subtle" Content="Presets ▾" Padding="12,5">
+                    <Button Grid.Column="1" x:Name="AddMsdButton" Classes="subtle" Content="+ Add MSD"
+                            Command="{Binding AddMsdCommand}" Padding="12,5" Margin="0,0,8,0" />
+                    <Button Grid.Column="2" x:Name="PresetButton" Classes="subtle" Content="Presets ▾" Padding="12,5">
                       <Button.Flyout>
                         <Flyout Placement="BottomEdgeAlignedRight">
-                          <ListBox Classes="menu" ItemsSource="{Binding FormatOptions}"
-                                   SelectionChanged="PresetBox_SelectionChanged" />
+                          <ListBox Classes="menu" ItemsSource="{Binding FormatOptions}" SelectionChanged="PresetBox_SelectionChanged" />
                         </Flyout>
                       </Button.Flyout>
                     </Button>
                   </Grid>
-                  <TextBlock Text="{Binding PreviewText}" Foreground="{StaticResource AccentBrush}" FontSize="12" TextWrapping="Wrap" />
-                  <TextBlock Text="Placeholders: {diff} {rate} {bpm} {bpm_orig} {od} {pct} {ln}" Foreground="#94a3b8" FontSize="11" />
-
+                  <Grid x:Name="MsdOptionsLayout" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" SizeChanged="MsdLayout_SizeChanged">
+                    <StackPanel x:Name="DifficultyAudioOptions" Grid.Column="0" Spacing="8" Margin="0,0,10,0">
+                      <TextBlock Text="{Binding PreviewText}" Foreground="{StaticResource AccentBrush}" FontSize="12" TextWrapping="Wrap" />
+                      <TextBlock Text="Placeholders: {diff} {rate} {bpm} {bpm_orig} {od} {pct} {ln} {msd}"
+                                 Foreground="#94a3b8" FontSize="11" TextWrapping="Wrap" />
                   <Grid ColumnDefinitions="*,*">
                     <StackPanel Grid.Column="0" Spacing="5" Margin="0,2,8,0">
                       <CheckBox Content="Change pitch (nightcore / DT)" IsChecked="{Binding PitchEnabled}" FontSize="12" />
@@ -329,6 +332,40 @@
                   </StackPanel>
                   <TextBlock Text="{Binding BitrateWarning}" Foreground="#f5a524" FontSize="11" TextWrapping="Wrap"
                              IsVisible="{Binding BitrateWarning, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+
+                    </StackPanel>
+                    <Border Grid.Column="1" x:Name="RateMsdControls" IsVisible="{Binding IsMsdEnabled}"
+                            Width="310" Margin="0,0,0,0" Background="#191E2E" BorderBrush="#30384F"
+                            BorderThickness="1" CornerRadius="14" Padding="16" MinHeight="280">
+                      <Grid RowDefinitions="Auto,*,Auto">
+                        <StackPanel Spacing="8">
+                          <TextBlock Text="MSD CALC" FontSize="11" FontWeight="Bold" Foreground="#94a3b8" />
+                          <ComboBox ItemsSource="{Binding RateMsdVersions}" SelectedItem="{Binding RateMsdVersion}"
+                                    MinWidth="112" HorizontalAlignment="Left" />
+                          <TextBlock IsVisible="{Binding ShowRateChordjackWarning}"
+                                     Text="0.75.0 is not recommended for chordjack. Use 0.72.3 for chordjack charts."
+                                     Foreground="#F4D789" FontSize="11" TextWrapping="Wrap" />
+                          <TextBlock Text="BASE RATE DIFF NAME" FontSize="11" FontWeight="Bold" Foreground="#94a3b8" Margin="0,12,0,0" />
+                          <CheckBox Content="Include base difficulty (1.0x)" IsChecked="{Binding IncludeBaseMsd}" FontSize="11"
+                                    ToolTip.Tip="Update the selected source difficulty's MSD name in place. Audio, notes and timing are preserved." />
+                          <Grid ColumnDefinitions="*,Auto" IsEnabled="{Binding IncludeBaseMsd}">
+                            <TextBox Text="{Binding BaseMsdFormat}" Watermark="{}{diff} [{msd} MSD]" FontSize="11" Margin="0,0,6,0" />
+                            <Button Grid.Column="1" x:Name="BaseMsdPresetButton" Classes="subtle" Content="Presets ▾" Padding="9,5" FontSize="11">
+                              <Button.Flyout>
+                                <Flyout Placement="BottomEdgeAlignedRight">
+                                  <ListBox Classes="menu" ItemsSource="{Binding BaseMsdFormats}" SelectionChanged="BaseMsdPreset_SelectionChanged" />
+                                </Flyout>
+                              </Button.Flyout>
+                            </Button>
+                          </Grid>
+                          <TextBlock Text="4K charts only." FontSize="10.5" Foreground="#94a3b8" />
+                        </StackPanel>
+                        <Button Grid.Row="2" Content="× Remove" Command="{Binding RemoveMsdCommand}"
+                                HorizontalAlignment="Right" Margin="0,18,0,0" Padding="10,6"
+                                Background="#381A2A" Foreground="#F3D8E1" BorderBrush="#603045" BorderThickness="1" CornerRadius="8" />
+                      </Grid>
+                    </Border>
+                  </Grid>
                 </StackPanel>
               </Border>
 

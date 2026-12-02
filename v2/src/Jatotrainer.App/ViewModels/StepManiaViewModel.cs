@@ -64,6 +64,25 @@ public sealed partial class StepManiaViewModel : ObservableObject
     [ObservableProperty] private Bitmap? _followedBackground;
     public string ResultOpenLabel => _resultDirection == ConversionDirection.SmToOsu ? "Open in osu! ↗" : "Open folder ↗";
     public string OutputLabel => IsSmToOsu ? "Save .osz packages to" : "StepMania pack folder";
+    [ObservableProperty] private string _followedMsd = "";
+    private string? _followedMsdKey;
+    private async Task RefreshFollowedMsdAsync(string? path)
+    {
+        if (path is null) { FollowedMsd = ""; _followedMsdKey = null; return; }
+        var version = MsdVersion;
+        var key = $"{path}|{File.GetLastWriteTimeUtc(path).Ticks}|{version}";
+        if (key == _followedMsdKey) return;
+        _followedMsdKey = key;
+        FollowedMsd = "MSD calculating…";
+        try
+        {
+            var msd = await Task.Run(() => OsuMsd.Calculate(OsuFile.Parse(path), version));
+            if (!_disposed && key == _followedMsdKey) FollowedMsd = "MSD " + msd.ToString("F2", CultureInfo.InvariantCulture);
+        }
+        catch (NotSupportedException) { if (!_disposed && key == _followedMsdKey) FollowedMsd = "MSD: 4K only"; }
+        catch { if (!_disposed && key == _followedMsdKey) FollowedMsd = "MSD unavailable"; }
+    }
+
     public IReadOnlyList<string> MsdVersions => MsdCalculator.Versions;
     public IReadOnlyList<string> MsdPlacements { get; } = new[] { "Prefix", "Suffix", "Custom template" };
     [ObservableProperty] private bool _includeMsd = true;
@@ -196,6 +215,7 @@ public sealed partial class StepManiaViewModel : ObservableObject
         {
             _followPath = null;
             _followedEntry = null;
+            await RefreshFollowedMsdAsync(null);
             FollowedTitle = "Select a mania chart in osu!";
             FollowedMeta = "Start osu!stable and select a chart to follow it here.";
             FollowedBackground?.Dispose();
@@ -233,7 +253,11 @@ public sealed partial class StepManiaViewModel : ObservableObject
                 return (Path: path, Entry: entries.FirstOrDefault(), Background: bg);
             });
             if (_disposed || !FollowOsu || !IsOsuToSm) { result.Background?.Dispose(); return; }
-            if (result.Path == _followPath && result.Path is not null) return;
+            if (result.Path == _followPath && result.Path is not null)
+            {
+                await RefreshFollowedMsdAsync(result.Path);
+                return;
+            }
             _followPath = result.Path;
             _followedEntry = result.Entry;
             var old = FollowedBackground;
@@ -242,6 +266,7 @@ public sealed partial class StepManiaViewModel : ObservableObject
             FollowedTitle = result.Entry is { } entry ? $"{entry.Artist} - {entry.Title}" : "No mania chart detected";
             FollowedMeta = result.Entry is { } item ? $"{item.Keys}K · [{item.Version}] · {item.Creator}" : "Select an osu!mania difficulty to convert.";
             RefreshSelectionCount();
+            await RefreshFollowedMsdAsync(result.Entry is not null ? result.Path : null);
         }
         catch (Exception ex) { FollowedMeta = $"Could not read selected chart: {ex.Message}"; }
         finally { _following = false; }

@@ -11,6 +11,9 @@ public sealed class AppConfig
 {
     public ConverterPreferences Converter { get; set; } = new();
     public string? SongsDir { get; set; }
+    public string RateMsdVersion { get; set; } = "0.72.3";
+    public bool IncludeBaseMsd { get; set; }
+    public string BaseMsdFormat { get; set; } = "{diff} [{msd} MSD]";
     public string Rates { get; set; } = "1.1, 1.2, 1.3";
     public string Format { get; set; } = RateBuilder.DefaultFormat;
     public bool Pitch { get; set; } = true;

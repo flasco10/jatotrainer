@@ -7,6 +7,28 @@ namespace Jatotrainer.App.Views;
 
 public sealed partial class MainWindow : Window
 {
+    private void MsdLayout_SizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        // Keep the options readable when the library leaves a narrow settings column.
+        var narrow = e.NewSize.Width < 780;
+        Grid.SetRow(RateMsdControls, narrow ? 1 : 0);
+        Grid.SetColumn(RateMsdControls, narrow ? 0 : 1);
+        Grid.SetColumnSpan(RateMsdControls, narrow ? 2 : 1);
+        Grid.SetColumnSpan(DifficultyAudioOptions, narrow ? 2 : 1);
+        RateMsdControls.Width = narrow ? double.NaN : 310;
+        RateMsdControls.Margin = narrow ? new Thickness(0, 10, 0, 0) : new Thickness(0);
+    }
+
+    private void BaseMsdPreset_SelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (sender is ListBox list && list.SelectedItem is string format && DataContext is MainViewModel vm)
+        {
+            vm.BaseMsdFormat = format;
+            list.SelectedItem = null;
+            BaseMsdPresetButton.Flyout?.Hide();
+        }
+    }
+
     private readonly MainViewModel _vm;
     private CompactWindow? _compactWindow;
 

@@ -1,4 +1,5 @@
 using System.Globalization;
+using Jatotrainer.Core.Difficulty;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -25,7 +26,8 @@ public static partial class RateBuilder
         "{rate}x {diff}",
         "{diff} [{bpm} BPM]",
         "{diff} - {rate}x ({bpm}bpm)",
-        "{diff} {pct}%"
+        "{diff} {pct}%",
+        "{diff} ({rate}x) [{msd} MSD]"
     ];
 
     public static readonly string[] QuickRates = Enumerable
@@ -213,7 +215,44 @@ public static partial class RateBuilder
         return outLines;
     }
 
-    public static string FormatVersion(string fmt, string origVer, double rate, double origBpm, string od, string ln = "")
+    public static bool UsesMsd(string? format)
+    {
+        if (format is null) return false;
+        for (var i = 0; i < format.Length; i++)
+        {
+            if (format[i] != '{') continue;
+            if (i + 1 < format.Length && format[i + 1] == '{') { i++; continue; }
+            var end = format.IndexOf('}', i + 1);
+            if (end < 0) return false;
+            if (format[(i + 1)..end] == "msd") return true;
+            i = end;
+        }
+        return false;
+    }
+
+    public static string RemoveMsd(string format)
+    {
+        // Keep escaped literal braces intact; remove only real placeholder tokens.
+        const string marker = "\uE000";
+        var text = new StringBuilder();
+        for (var i = 0; i < format.Length; i++)
+        {
+            if (i + 1 < format.Length && (format[i] == '{' && format[i + 1] == '{' || format[i] == '}' && format[i + 1] == '}'))
+            {
+                text.Append(format[i]).Append(format[++i]);
+                continue;
+            }
+            if (format.AsSpan(i).StartsWith("{msd}")) { text.Append(marker); i += 4; }
+            else text.Append(format[i]);
+        }
+        var result = text.ToString();
+        result = Regex.Replace(result, @"\[\s*" + marker + @"(?:\s+MSD)?\s*\]|\(\s*" + marker + @"(?:\s+MSD)?\s*\)", "", RegexOptions.IgnoreCase);
+        result = Regex.Replace(result, @"\bMSD\s*" + marker + "|" + marker + @"\s*MSD\b", "", RegexOptions.IgnoreCase);
+        result = Regex.Replace(result.Replace(marker, ""), @"[ \t]{2,}", " ").Trim();
+        return string.IsNullOrWhiteSpace(result) ? DefaultFormat : result;
+    }
+
+    public static string FormatVersion(string fmt, string origVer, double rate, double origBpm, string od, string ln = "", double? msd = null)
     {
         // Validate only known placeholders are used (and cleanly replace them).
         var rateStr = FormatRate(rate);
@@ -246,6 +285,7 @@ public static partial class RateBuilder
                     "od" => od,
                     "pct" => pct,
                     "ln" => ln,
+                    "msd" => msd?.ToString("F2", CultureInfo.InvariantCulture) ?? "…",
                     _ => throw new FormatException($"Unknown placeholder '{{{key}}}'")
                 });
                 i = close;
@@ -282,7 +322,8 @@ public static partial class RateBuilder
         double? hpOverride = null,
         LnMode lnMode = LnMode.Off,
         LnDensity lnDensity = LnDensity.Head,
-        LnGap lnGap = LnGap.Beat1_4)
+        LnGap lnGap = LnGap.Beat1_4,
+        string msdVersion = MsdCalculator.DefaultVersion)
     {
         var lnActive = lnMode != LnMode.Off;
         ValidateRate(rate, allowOriginal: lnActive);
@@ -295,7 +336,7 @@ public static partial class RateBuilder
         var timing = doc.GetSection("TimingPoints");
 
         var origBpm = OsuFile.MainBpm(timing);
-        var origVer = OsuFile.GetKv(meta, "Version") ?? "Unknown";
+        var origVer = OsuMsd.OriginalName(sourceDoc);
         var audio = OsuFile.GetKv(gen, "AudioFilename") ?? "audio.mp3";
         var newAudio = audioName ?? (isOriginalRate
             ? audio
@@ -386,6 +427,16 @@ public static partial class RateBuilder
             }
         }
 
+        if (UsesMsd(fmt))
+        {
+            var msd = OsuMsd.Calculate(doc, msdVersion);
+            newVer = FormatVersion(fmt, origVer, rate, origBpm, OsuFile.GetKv(diff, "OverallDifficulty") ?? "?", lnTag, msd);
+            if (newVer.IndexOfAny(new[] { '\r', '\n' }) >= 0) throw new FormatException("Difficulty names must fit on one line.");
+            OsuFile.SetKv(meta, "Version", newVer);
+            // Preserve a clean display name when using this difficulty as a later source.
+            OsuMsd.RecordName(doc, origVer + $" ({FormatRate(rate)}x)" +
+                (string.IsNullOrEmpty(lnTag) ? "" : $" [{lnTag}]"), newVer);
+        }
         return (doc.Serialize(), newVer, audio, newAudio);
     }
 }

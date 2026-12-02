@@ -137,7 +137,8 @@ public sealed record RateResult(
     string Version,
     double Rate,
     bool Created,
-    string AudioPath
+    string AudioPath,
+    bool Updated = false
 );
 
 public sealed record RateGenerationRequest(
@@ -152,5 +153,8 @@ public sealed record RateGenerationRequest(
     LnMode LnMode = LnMode.Off,
     LnDensity LnDensity = LnDensity.Head,
     LnGap LnGap = LnGap.Beat1_4,
-    bool TrimAudio = true
+    bool TrimAudio = true,
+    string MsdVersion = "0.72.3",
+    bool IncludeBaseMsd = false,
+    string BaseMsdFormat = "{diff} [{msd} MSD]"
 );

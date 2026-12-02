@@ -112,6 +112,9 @@ public sealed class ConverterViewTests
             var selection = new OsuSelection(path, null, null, null, 0, null, null, null, null, null);
             await vm.ObserveOsuSelectionAsync(selection);
             Assert.Contains("Follow test", vm.FollowedTitle);
+            Assert.Contains("MSD ", vm.FollowedMsd);
+            Assert.DoesNotContain("0.72.3", vm.FollowedMsd);
+            Assert.DoesNotContain(",", vm.FollowedMsd);
             Assert.Equal(path, vm.SourcePath);
             Assert.Single(vm.VisibleItems);
             Assert.Equal(1, vm.SelectedCount);

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Jatotrainer.Core.Difficulty;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -360,18 +361,23 @@ public sealed class RateGenerator
         CancellationToken ct = default)
     {
         var lnActive = request.LnMode != LnMode.Off;
+        var useMsd = RateBuilder.UsesMsd(request.Format);
+        var updateBase = useMsd && request.IncludeBaseMsd;
+        var originalBytes = updateBase ? File.ReadAllBytes(request.Beatmap.Path) : null;
+        var originalText = updateBase ? File.ReadAllText(request.Beatmap.Path, Encoding.UTF8) : null;
+        var baseUpdate = updateBase ? OsuMsd.RenameBase(originalText!, request.BaseMsdFormat, request.MsdVersion) : default;
         var doc = OsuFile.Parse(request.Beatmap.Path);
         var folder = Path.GetDirectoryName(Path.GetFullPath(request.Beatmap.Path))!;
 
         if (OsuFile.GetKv(doc.GetSection("General"), "Mode") != "3")
             throw new InvalidOperationException("Select an osu!mania map.");
 
-        var audio = OsuFile.GetKv(doc.GetSection("General"), "AudioFilename");
-        if (string.IsNullOrEmpty(audio))
+        var audio = OsuFile.GetKv(doc.GetSection("General"), "AudioFilename") ?? "";
+        if (audio.Length == 0 && request.Rates.Count > 0)
             throw new InvalidOperationException("The source map has no AudioFilename.");
 
         var srcAudio = Path.Combine(folder, audio);
-        if (!File.Exists(srcAudio))
+        if (!File.Exists(srcAudio) && request.Rates.Count > 0)
             throw new FileNotFoundException($"Source audio missing: {audio}");
 
         var rates = request.Rates.Distinct().ToList();
@@ -391,7 +397,7 @@ public sealed class RateGenerator
         }
 
         var records = _cache.Load();
-        var sourceHash = AudioCache.FileSha256(srcAudio);
+        var sourceHash = rates.Count > 0 ? AudioCache.FileSha256(srcAudio) : "";
 
         // Rate audio only has to cover the chart. Cutting it a few seconds after the last note keeps sets under
         // Bancho's upload limit (5 MB + 10 MB per minute of the shortest difficulty), which full-length audio per rate
@@ -445,7 +451,7 @@ public sealed class RateGenerator
                     (osuText, newVer, _, _) = RateBuilder.BuildRate(
                         doc, rate, request.Format, request.ScaleOd, newAudio,
                         request.OdOverride, request.HpOverride,
-                        request.LnMode, request.LnDensity, request.LnGap);
+                        request.LnMode, request.LnDensity, request.LnGap, request.MsdVersion);
                     onLog?.Invoke("        using original audio");
                 }
                 else
@@ -475,7 +481,7 @@ public sealed class RateGenerator
                     (osuText, newVer, _, _) = RateBuilder.BuildRate(
                         doc, rate, request.Format, request.ScaleOd, newAudio,
                         request.OdOverride, request.HpOverride,
-                        request.LnMode, request.LnDensity, request.LnGap);
+                        request.LnMode, request.LnDensity, request.LnGap, request.MsdVersion);
 
                     if (reusable)
                     {
@@ -526,6 +532,28 @@ public sealed class RateGenerator
                 onProgress?.Invoke((double)(idx + 1) / rates.Count);
             }
 
+            if (updateBase)
+            {
+                ct.ThrowIfCancellationRequested();
+                var changed = baseUpdate.Text != originalText;
+                if (changed)
+                {
+                    if (!File.ReadAllBytes(request.Beatmap.Path).SequenceEqual(originalBytes!))
+                        throw new IOException("The source difficulty changed during generation. Its base name was left untouched; retry with the updated file.");
+                    var temp = Path.Combine(folder, $".mmr-msd-{Guid.NewGuid():N}.tmp");
+                    try
+                    {
+                        // Preserve the source's UTF-8 BOM, if it had one.
+                        var bom = originalBytes!.AsSpan().StartsWith(new byte[] { 239, 187, 191 });
+                        File.WriteAllText(temp, baseUpdate.Text, new UTF8Encoding(bom));
+                        File.Move(temp, request.Beatmap.Path, overwrite: true);
+                    }
+                    finally { if (File.Exists(temp)) File.Delete(temp); }
+                }
+                results.Add(new RateResult(request.Beatmap.Path, baseUpdate.Version!, 1, false, srcAudio, Updated: changed));
+                onLog?.Invoke(changed ? "[1x] Updated the base difficulty's MSD name; audio and notes preserved." : "[1x] Base MSD name is already up to date.");
+                onProgress?.Invoke(1);
+            }
             return results;
         }
         finally

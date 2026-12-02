@@ -8,6 +8,7 @@ using CommunityToolkit.Mvvm.Input;
 using Jatotrainer.Core.Audio;
 using Jatotrainer.Core.Config;
 using Jatotrainer.Core.Models;
+using Jatotrainer.Core.Difficulty;
 using Jatotrainer.Core.Osu;
 using Jatotrainer.Core.Transform;
 using Jatotrainer.Core.Update;
@@ -22,7 +23,7 @@ public enum AppTab
     StepMania
 }
 
-public sealed record BadgeItem(string Text, bool IsLnBadge = false);
+public sealed record BadgeItem(string Text, bool IsLnBadge = false, bool IsMsdBadge = false);
 
 public sealed partial class RateChipItem : ObservableObject
 {
@@ -73,10 +74,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public MarathonViewModel Marathon { get; } = new();
     public StepManiaViewModel StepMania { get; } = new();
 
-    public MainViewModel()
+    private readonly string? _configPath;
+
+    public MainViewModel(string? configPath = null)
     {
-        _config = ConfigStore.Load();
-        StepMania.LoadPreferences(_config.Converter, () => ConfigStore.Save(_config));
+        _configPath = configPath;
+        _config = ConfigStore.Load(configPath);
+        StepMania.LoadPreferences(_config.Converter, () => ConfigStore.Save(_config, _configPath));
         SongsDir = SongsScanner.NormalizeSongsDir(_config.SongsDir) ?? SongsScanner.FindSongsFolder();
         Preview.RefreshSkins(SongsDir);
         Preview.LoadPreferences(_config.PreviewNoteSpeed, _config.PreviewDimOpacity, _config.PreviewVolume, _config.PreviewSkinName);
@@ -112,6 +116,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _followOsu = _config.FollowOsu;
         _ratesText = _config.Rates;
         _formatText = _config.Format;
+        _rateMsdVersion = MsdCalculator.Versions.Contains(_config.RateMsdVersion) ? _config.RateMsdVersion : MsdCalculator.DefaultVersion;
+        _includeBaseMsd = _config.IncludeBaseMsd;
+        _baseMsdFormat = _config.BaseMsdFormat;
         _pitchEnabled = _config.Pitch;
         _scaleOdEnabled = _config.ScaleOd;
         _trimRateAudio = _config.TrimRateAudio;
@@ -134,6 +141,112 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public IReadOnlyList<RateChipItem> CompactChips { get; }
     public IReadOnlyList<string> KeyFilters { get; }
     public IReadOnlyList<string> FormatOptions { get; }
+    public IReadOnlyList<string> RateMsdVersions => MsdCalculator.Versions;
+    public IReadOnlyList<string> BaseMsdFormats { get; } = new[] { "{diff} [{msd} MSD]", "[{msd} MSD] {diff}" };
+    [ObservableProperty] private string _rateMsdVersion = MsdCalculator.DefaultVersion;
+    [ObservableProperty] private bool _includeBaseMsd;
+    [ObservableProperty] private string _baseMsdFormat = "{diff} [{msd} MSD]";
+    [ObservableProperty] private string _cardMsdText = "";
+    partial void OnCardMsdTextChanged(string value)
+    {
+        var badges = CardBadges.Where(b => !b.IsMsdBadge).ToList();
+        if (value.Length > 0) badges.Add(new BadgeItem(value, IsMsdBadge: true));
+        CardBadges = badges;
+    }
+
+    [RelayCommand]
+    private void AddMsd()
+    {
+        if (!IsMsdEnabled) FormatText = FormatText.TrimEnd() + " [{msd} MSD]";
+    }
+
+    [RelayCommand]
+    private void RemoveMsd() => FormatText = RateBuilder.RemoveMsd(FormatText);
+
+    public bool IsMsdEnabled => RateBuilder.UsesMsd(FormatText);
+    public bool ShowRateChordjackWarning => IsMsdEnabled && RateMsdVersion == "0.75.0";
+    private string? _msdDisplayKey;
+    private string _calculatedNamePreview = "";
+    private long _msdDisplayRevision;
+    private bool _msdDisposed;
+
+    partial void OnRateMsdVersionChanged(string value) { SaveRateMsdPreferences(); RefreshDerivedOptions(); }
+    partial void OnIncludeBaseMsdChanged(bool value) { SaveRateMsdPreferences(); RefreshDerivedOptions(); }
+    partial void OnBaseMsdFormatChanged(string value) { SaveRateMsdPreferences(); RefreshDerivedOptions(); }
+    private void SaveRateMsdPreferences()
+    {
+        if (_suppressOptions) return;
+        _config.RateMsdVersion = RateMsdVersion;
+        _config.IncludeBaseMsd = IncludeBaseMsd;
+        _config.BaseMsdFormat = BaseMsdFormat;
+        _config.Format = FormatText;
+        ConfigStore.Save(_config, _configPath);
+    }
+
+    private async void RefreshMsdDisplay()
+    {
+        var map = SelectedMap;
+        if (map is null)
+        {
+            _msdDisplayKey = null;
+            _msdDisplayRevision++;
+            CardMsdText = "";
+            return;
+        }
+        var version = RateMsdVersion;
+        var format = FormatText;
+        var lnMode = CurrentLnMode;
+        var density = CurrentLnDensity;
+        var gap = CurrentLnGap;
+        var rates = RateBuilder.SplitRates(RatesText, IsLnActive).Rates.Take(3).ToArray();
+        var path = map.Path;
+        var includeBase = IsMsdEnabled && IncludeBaseMsd;
+        var baseFormat = BaseMsdFormat;
+        string key;
+        try { var info = new FileInfo(path); key = $"{path}|{info.LastWriteTimeUtc.Ticks}|{info.Length}|{version}|{format}|{RatesText}|{lnMode}|{density}|{gap}|{FixedOdText}|{FixedOdEnabled}|{ScaleOdEnabled}|{includeBase}|{baseFormat}"; }
+        catch { key = path + "|missing|" + version; }
+        if (_msdDisplayKey == key) return;
+        _msdDisplayKey = key;
+        _calculatedNamePreview = "";
+        var revision = ++_msdDisplayRevision;
+        CardMsdText = map.Keys == 4 ? "MSD calculating…" : "MSD: 4K only";
+        var enabled = IsMsdEnabled;
+        var scaleOd = ScaleOdEnabled;
+        double? od;
+        try { od = ParseOdOverride(); } catch { od = null; }
+        try
+        {
+            var display = await Task.Run(() =>
+            {
+                var document = OsuFile.Parse(path);
+                var msd = OsuMsd.Calculate(document, version);
+                var names = enabled ? rates.Where(r => Math.Abs(r - 1) > 1e-9 || lnMode != LnMode.Off)
+                    .Select(r => RateBuilder.BuildRate(document, r, format, scaleOd, odOverride: od,
+                        lnMode: lnMode, lnDensity: density, lnGap: gap, msdVersion: version).NewVersion).ToArray() : Array.Empty<string>();
+                if (includeBase)
+                {
+                    var baseName = RateBuilder.FormatVersion(baseFormat, OsuMsd.OriginalName(document), 1,
+                        OsuFile.MainBpm(document.GetSection("TimingPoints")),
+                        OsuFile.GetKv(document.GetSection("Difficulty"), "OverallDifficulty") ?? "?", msd: msd);
+                    names = new[] { "Base: " + baseName }.Concat(names).ToArray();
+                }
+                return (Msd: msd, Names: names);
+            });
+            if (_msdDisposed || revision != _msdDisplayRevision) return;
+            CardMsdText = "MSD " + display.Msd.ToString("F2", CultureInfo.InvariantCulture);
+            if (enabled && display.Names.Length > 0)
+            {
+                _calculatedNamePreview = "Preview:  " + string.Join("   |   ", display.Names);
+                PreviewText = _calculatedNamePreview;
+            }
+        }
+        catch (Exception ex)
+        {
+            if (_msdDisposed || revision != _msdDisplayRevision) return;
+            CardMsdText = map.Keys == 4 ? "MSD unavailable" : "MSD: 4K only";
+            if (enabled) PreviewText = "MSD preview unavailable: " + ex.Message;
+        }
+    }
     public IReadOnlyList<string> BitrateOptions { get; }
     public IReadOnlyList<string> LnModeOptions { get; }
     public IReadOnlyList<string> LnDensityOptions { get; }
@@ -245,7 +358,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public bool ShowKeysColumn => VisibleMaps.Select(m => m.Keys).Distinct().Skip(1).Any();
     public string LogsToggleLabel => LogsExpanded ? "Collapse conversion logs  ▴" : "Expand conversion logs  ▾";
     private bool _scanning;  // a library scan also sets IsBusy; the button must not claim it's creating rates
-    public string CreateButtonLabel => !IsBusy ? "Create rates" : _scanning ? "Scanning library…" : "Creating rates…";
+    public string CreateButtonLabel => !IsBusy ? (IsMsdEnabled && IncludeBaseMsd && RateBuilder.SplitRates(RatesText, IsLnActive).Rates.Count == 0 ? "Update base MSD" : "Create rates") : _scanning ? "Scanning library…" : "Creating rates…";
     public string CompactPitchLabel => PitchEnabled ? "Pitch on" : "Pitch off";
 
     public LnMode CurrentLnMode => Enum.GetValues<LnMode>().FirstOrDefault(m => LnTransformer.ModeLabel(m) == SelectedLnModeOption);
@@ -420,10 +533,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     partial void OnSendToOsuChanged(bool value)
     {
         _config.SendToOsu = value;
-        ConfigStore.Save(_config);
+        ConfigStore.Save(_config, _configPath);
         SyncBuildersContext();
     }
-    partial void OnFormatTextChanged(string value) => RefreshDerivedOptions();
+    partial void OnFormatTextChanged(string value)
+    {
+        OnPropertyChanged(nameof(IsMsdEnabled));
+        OnPropertyChanged(nameof(ShowRateChordjackWarning));
+        SaveRateMsdPreferences();
+        RefreshDerivedOptions();
+    }
     partial void OnScaleOdEnabledChanged(bool value) => RefreshDerivedOptions();
     partial void OnFixedOdEnabledChanged(bool value) => RefreshDerivedOptions();
     partial void OnFixedOdTextChanged(string value) => RefreshDerivedOptions();
@@ -503,7 +622,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (!IsCompactActive)
         {
             _config.FollowOsu = value;
-            ConfigStore.Save(_config);
+            ConfigStore.Save(_config, _configPath);
         }
         // The converter has an independent follow switch; keep the shared poller alive.
         if (value) StartFollowLoop();
@@ -610,6 +729,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         if (_suppressOptions)
             return;
+        OnPropertyChanged(nameof(IsMsdEnabled));
+        OnPropertyChanged(nameof(ShowRateChordjackWarning));
 
         var (rates, ignored) = RateBuilder.SplitRates(RatesText, allowOriginal: IsLnActive);
         var rule = IsLnActive ? "rates must be 0.1–5" : "rates must be 0.1–5 and not 1";
@@ -650,7 +771,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             if (!string.IsNullOrEmpty(lnTag))
                 badges.Add(new BadgeItem(lnTag, IsLnBadge: true));
         }
+        if (SelectedMap is not null && CardMsdText.Length > 0) badges.Add(new BadgeItem(CardMsdText, IsMsdBadge: true));
         CardBadges = badges;
+        RefreshMsdDisplay();
 
         try
         {
@@ -677,7 +800,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 return RateBuilder.FormatVersion(FormatText, ver, r, bpm, effOd, lnTag);
             });
             PreviewText = "Preview:  " + string.Join("   |   ", names);
+            if (IsMsdEnabled && IncludeBaseMsd)
+            {
+                if (!RateBuilder.UsesMsd(BaseMsdFormat)) throw new FormatException("The base difficulty format must contain {msd}.");
+                _ = RateBuilder.FormatVersion(BaseMsdFormat, ver, 1, bpm, od);
+            }
             _formatValid = true;
+            if (IsMsdEnabled && _calculatedNamePreview.Length > 0) PreviewText = _calculatedNamePreview;
         }
         catch (Exception ex)
         {
@@ -686,6 +815,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
 
         CreateRatesCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(CreateButtonLabel));
         SyncPreviewContext();
     }
 
@@ -745,7 +875,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private bool _formatValid = true;
     private bool CanGenerate() => !IsBusy && _formatValid && SelectedMap is not null &&
-                                  RateBuilder.SplitRates(RatesText, IsLnActive).Rates.Count > 0;
+                                  (RateBuilder.SplitRates(RatesText, IsLnActive).Rates.Count > 0 || IsMsdEnabled && IncludeBaseMsd);
 
     [RelayCommand]
     private void SelectTab(AppTab tab) => ActiveTab = tab;
@@ -782,7 +912,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _libraryAutoHidden = false;  // the user's own choice wins
         SidebarExpanded = !SidebarExpanded;
         _config.SidebarExpanded = SidebarExpanded;
-        ConfigStore.Save(_config);
+        ConfigStore.Save(_config, _configPath);
     }
 
     [RelayCommand]
@@ -790,7 +920,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         LogsExpanded = !LogsExpanded;
         _config.LogsExpanded = LogsExpanded;
-        ConfigStore.Save(_config);
+        ConfigStore.Save(_config, _configPath);
     }
 
     [RelayCommand]
@@ -803,7 +933,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             return;
         SongsDir = SongsScanner.NormalizeSongsDir(chosen) ?? chosen;
         _config.SongsDir = SongsDir;
-        ConfigStore.Save(_config);
+        ConfigStore.Save(_config, _configPath);
         await ScanSongsAsync();
     }
 
@@ -1134,7 +1264,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             return;
 
         var (rates, _) = RateBuilder.SplitRates(RatesText, IsLnActive);
-        if (rates.Count == 0)
+        if (rates.Count == 0 && !(IsMsdEnabled && IncludeBaseMsd))
             return;
 
         double? odOverride;
@@ -1163,7 +1293,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _config.LnMode = CurrentLnMode;
         _config.LnDensity = CurrentLnDensity;
         _config.LnGap = CurrentLnGap;
-        ConfigStore.Save(_config);
+        ConfigStore.Save(_config, _configPath);
 
         ShowResultCard = false;
         IsBusy = true;
@@ -1184,7 +1314,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             LnMode: CurrentLnMode,
             LnDensity: CurrentLnDensity,
             LnGap: CurrentLnGap,
-            TrimAudio: TrimRateAudio);
+            TrimAudio: TrimRateAudio,
+            MsdVersion: RateMsdVersion,
+            IncludeBaseMsd: IsMsdEnabled && IncludeBaseMsd,
+            BaseMsdFormat: BaseMsdFormat);
 
         try
         {
@@ -1205,25 +1338,26 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             ProgressValue = 1.0;
             ProgressLabel = "Complete · 100%";
             var created = results.Count(r => r.Created);
-            var reused = results.Count - created;
+            var updated = results.Count(r => r.Updated);
+            var reused = results.Count - created - updated;
 
             if (results.Count > 0)
             {
                 var folder = Path.GetDirectoryName(results[0].Path)!;
                 _lastOutputFolder = folder;
-                ResultTitle = created > 0
-                    ? $"Created {created} rate{(created == 1 ? "" : "s")}"
-                    : $"All {reused} rate{(reused == 1 ? "" : "s")} already existed";
+                ResultTitle = updated > 0
+                    ? (created > 0 ? $"Created {created} rate(s) · updated base MSD" : "Updated base difficulty MSD")
+                    : created > 0 ? $"Created {created} rate{(created == 1 ? "" : "s")}" : $"All {reused} difficulties already up to date";
                 // The set already exists in osu!: the .osz holds the whole set, so importing it updates the set in place.
-                var send = created > 0 && SendToOsu
+                var send = (created > 0 || updated > 0) && SendToOsu
                     ? await Task.Run(() => OsuImport.SendFolder(folder, SongsDir))
                     : OsuSendResult.Unavailable;
                 var where = OsuImport.Describe(send);
                 ResultSubtitle = $"{Path.GetFileName(folder)} · {where}";
                 ShowResultCard = true;
-                StatusText = created > 0
-                    ? $"Created {created}; already existed {reused}. {where}."
-                    : $"All {reused} map(s) already exist; no new difficulty was added.";
+                StatusText = created > 0 || updated > 0
+                    ? $"Created {created}; updated base {updated}; already up to date {reused}. {where}."
+                    : $"All {reused} difficulty name(s) are already up to date.";
             }
             else
             {
@@ -1231,7 +1365,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             }
 
             IsBusy = false;
-            if (created > 0)
+            if (created > 0 || updated > 0)
                 await ScanSongsCoreAsync(keepStatus: true);
         }
         catch (Exception ex)
@@ -1251,7 +1385,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _config.PreviewDimOpacity = Preview.DimOpacity;
         _config.PreviewVolume = Preview.Volume;
         _config.PreviewSkinName = Preview.SelectedSkin?.Name;
-        ConfigStore.Save(_config);
+        ConfigStore.Save(_config, _configPath);
     }
 
     public (int X, int Y, int Width, int Height, bool Maximized)? SavedWindow =>
@@ -1261,18 +1395,20 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         _config.WindowRect = [x, y, width, height];
         _config.WindowMaximized = false;
-        ConfigStore.Save(_config);
+        ConfigStore.Save(_config, _configPath);
     }
 
     /// <summary>Closed while maximised (or minimised): keep the last normal size, just record the state.</summary>
     public void SaveWindowMaximized(bool maximized)
     {
         _config.WindowMaximized = maximized;
-        ConfigStore.Save(_config);
+        ConfigStore.Save(_config, _configPath);
     }
 
     public void Dispose()
     {
+        _msdDisposed = true;
+        _msdDisplayRevision++;
         Preview.PreferencesChanged -= SavePreviewPreferences;
         Preview.Dispose();
         StepMania.Dispose();
