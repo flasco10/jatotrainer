@@ -31,6 +31,33 @@
       <Setter Property="Height" Value="26" />
       <Setter Property="Padding" Value="10,2" />
     </Style>
+    <Style Selector="Border.reviewchip">
+      <Setter Property="Background" Value="#1a2236" />
+      <Setter Property="BorderBrush" Value="#2f3d5e" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="{StaticResource RadiusPill}" />
+      <Setter Property="Padding" Value="10,3" />
+      <Setter Property="TextElement.Foreground" Value="#cbd5e1" />
+    </Style>
+    <Style Selector="Border.reviewchip.strong">
+      <Setter Property="Background" Value="#3b2e6e" />
+      <Setter Property="BorderBrush" Value="#7c5ce6" />
+      <Setter Property="TextElement.Foreground" Value="White" />
+    </Style>
+    <Style Selector="Border.reviewrow">
+      <Setter Property="Height" Value="34" />
+      <Setter Property="BorderBrush" Value="#1c2438" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+    </Style>
+    <Style Selector="Border.reviewrow:pointerover">
+      <Setter Property="Background" Value="#141b2b" />
+    </Style>
+    <Style Selector="TextBlock.reviewhead">
+      <Setter Property="FontSize" Value="10.5" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="Foreground" Value="#94a3b8" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
   </Window.Styles>
 
   <Grid RowDefinitions="Auto,*" Margin="16,14,16,14">
@@ -60,19 +87,40 @@
           </Button>
         </StackPanel>
 
-        <StackPanel Grid.Row="0" Grid.Column="3" Orientation="Horizontal" Spacing="8"
-                    VerticalAlignment="Center" IsVisible="{Binding IsRatesTab}">
-          <Button Classes="subtle" Content="{Binding SidebarToggleLabel}" Command="{Binding ToggleSidebarCommand}" />
-          <!-- One-off detect only matters when Follow is off. -->
-          <Button Classes="subtle" Content="Detect from osu!" Command="{Binding DetectFromOsuCommand}" IsVisible="{Binding !FollowOsu}" />
-          <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="4,0">
-            <TextBlock Text="Follow osu!" FontSize="12" Foreground="#cbd5e1" VerticalAlignment="Center" />
-            <ToggleSwitch OnContent="" OffContent="" MinWidth="0" IsChecked="{Binding FollowOsu}" VerticalAlignment="Center" />
+        <StackPanel Grid.Row="0" Grid.Column="3" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" IsVisible="{Binding IsRatesTab}">
+            <Button Classes="subtle" Content="{Binding SidebarToggleLabel}" Command="{Binding ToggleSidebarCommand}" />
+            <!-- One-off detect only matters when Follow is off. -->
+            <Button Classes="subtle" Content="Detect from osu!" Command="{Binding DetectFromOsuCommand}" IsVisible="{Binding !FollowOsu}" />
+            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="4,0">
+              <TextBlock Text="Follow osu!" FontSize="12" Foreground="#cbd5e1" VerticalAlignment="Center" />
+              <ToggleSwitch OnContent="" OffContent="" MinWidth="0" IsChecked="{Binding FollowOsu}" VerticalAlignment="Center" />
+            </StackPanel>
+            <Button Classes="subtle" Content="Compact" Command="{Binding EnterCompactCommand}" />
           </StackPanel>
-          <Button Classes="subtle" Content="Compact" Command="{Binding EnterCompactCommand}" />
+          <!-- Set-once preferences, reachable from every tab instead of buried in the Rates settings. -->
+          <!-- Drawn slider icon (Poppins has no gear glyph); the text label didn't fit the header at the 1040 px minimum. -->
+          <Button x:Name="SettingsButton" Classes="subtle" Padding="10,6" ToolTip.Tip="Settings">
+            <Path Width="16" Height="14" Stretch="None" Stroke="#cbd5e1" StrokeThickness="1.6" StrokeLineCap="Round"
+                  Data="M1,3 H15 M1,7 H15 M1,11 H15 M4.5,1.5 V4.5 M11,5.5 V8.5 M7,9.5 V12.5" />
+            <Button.Flyout>
+              <Flyout Placement="BottomEdgeAlignedRight">
+                <StackPanel Spacing="8" Width="290" Margin="4">
+                  <TextBlock Text="ALL TABS" FontSize="11" FontWeight="Bold" Foreground="#94a3b8" />
+                  <CheckBox Content="Send to osu! right away (no F5)" IsChecked="{Binding SendToOsu}" FontSize="12"
+                            ToolTip.Tip="Hands new rates, packs and marathons to a running osu!stable as an .osz, so they appear without a rescan." />
+                  <TextBlock Text="RATES" FontSize="11" FontWeight="Bold" Foreground="#94a3b8" Margin="0,6,0,0" />
+                  <CheckBox Content="Cut audio after the last note" IsChecked="{Binding TrimRateAudio}" FontSize="12"
+                            ToolTip.Tip="Rate audio ends 3 s after the chart. Keeps sets under Bancho's upload size limit." />
+                  <CheckBox Content="Review before converting" IsChecked="{Binding ReviewBeforeConvert}" FontSize="12"
+                            ToolTip.Tip="Create rates first lists every difficulty it will make (with its LN setting). Remove any with ×, then Continue." />
+                </StackPanel>
+              </Flyout>
+            </Button.Flyout>
+          </Button>
         </StackPanel>
 
-        <Border Grid.Row="0" Grid.Column="1" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="24,0,12,0"
+        <Border Grid.Row="0" Grid.Column="1" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="16,0,8,0"
                 Background="#131a2a" BorderBrush="#23283a" BorderThickness="1" CornerRadius="{StaticResource RadiusPill}" Padding="3">
           <StackPanel Orientation="Horizontal" Spacing="3">
             <Button Classes="tab" Classes.active="{Binding IsRatesTab}" Content="Rates"
@@ -177,7 +225,7 @@
               <!-- Chart card: pinned above the scrolling settings. Fixed height: the background image must not size the
                    card (a fill-cropped image with no height limit grows to its full aspect ratio and takes the whole panel).
                    The rates row is always present (with a hint when empty) so nothing jumps when the first rate is picked. -->
-              <Border Grid.Row="0" Margin="10,8,14,6" Height="180" CornerRadius="{StaticResource RadiusCard}"
+              <Border x:Name="ChartCard" Grid.Row="0" Margin="10,6,14,6" Height="142" CornerRadius="{StaticResource RadiusCard}"
                       Background="{Binding CardBackground, Converter={StaticResource ImageFill}}"
                       BorderBrush="#2f3d5e" BorderThickness="1">
                 <!-- Picture is the Background (painted inside the rounded corners); the overlay is 13 = 14 minus the 1 px border. -->
@@ -191,8 +239,8 @@
                       </LinearGradientBrush>
                     </Border.Background>
                   </Border>
-                  <Grid RowDefinitions="Auto,Auto,Auto,Auto" ColumnDefinitions="*,Auto" Margin="18,14,14,14">
-                    <TextBlock Grid.Row="0" Grid.Column="0" Text="{Binding CardTitle}" FontSize="20" FontWeight="Bold"
+                  <Grid RowDefinitions="Auto,Auto,Auto,Auto" ColumnDefinitions="*,Auto" Margin="16,10,14,6">
+                    <TextBlock Grid.Row="0" Grid.Column="0" Text="{Binding CardTitle}" FontSize="18" FontWeight="Bold"
                                Foreground="White" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                     <Button Grid.Row="0" Grid.Column="1" Classes="subtle" Content="{Binding PreviewToggleLabel}"
                             Command="{Binding ToggleInlinePreviewCommand}" Padding="12,4" FontSize="12" Margin="12,0,0,0"
@@ -203,7 +251,7 @@
                       <Run Text="{Binding CardDifficulty}" FontWeight="SemiBold" Foreground="#eef2ff" />
                       <Run Text="{Binding CardMapper}" Foreground="#a8b2c5" />
                     </TextBlock>
-                    <ItemsControl Grid.Row="2" Grid.ColumnSpan="2" ItemsSource="{Binding CardBadges}" Margin="0,10,0,0">
+                    <ItemsControl Grid.Row="2" Grid.ColumnSpan="2" ItemsSource="{Binding CardBadges}" Margin="0,6,0,0">
                       <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
                           <WrapPanel Orientation="Horizontal" />
@@ -217,7 +265,7 @@
                         </DataTemplate>
                       </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    <Grid Grid.Row="3" Grid.ColumnSpan="2" ColumnDefinitions="Auto,*" Margin="0,4,0,0">
+                    <Grid Grid.Row="3" Grid.ColumnSpan="2" ColumnDefinitions="Auto,*" Margin="0,0,0,0">
                       <TextBlock Grid.Column="0" Text="Rates" FontSize="11.5" Foreground="#a8b2c5"
                                  VerticalAlignment="Center" Margin="0,0,10,6" />
                       <TextBlock Grid.Column="1" Text="No rates picked yet" FontSize="11.5" Foreground="#94a3b8"
@@ -245,8 +293,12 @@
 
           <!-- Spacing goes on the content, not the ScrollViewer: ScrollViewer padding isn't counted in the scroll height,
                so the last lines (status text) were cut off and unreachable. -->
-          <ScrollViewer Grid.Row="1">
-            <StackPanel Spacing="10" Margin="10,4,14,16">
+          <ScrollViewer Grid.Row="1" IsVisible="{Binding !IsReviewOpen}">
+            <!-- Two columns when there's room: rates + LN + mirror (the per-run choices) on the left, difficulty & audio on the
+                 right, so nothing hides below the fold. Narrow: one column, difficulty last (code-behind). -->
+            <Grid x:Name="RatesSettingsGrid" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" Margin="10,4,14,16"
+                  SizeChanged="RatesSettings_SizeChanged">
+            <StackPanel x:Name="RatesSettingsMain" Grid.Column="0" Spacing="10" Margin="0,0,5,0" VerticalAlignment="Top">
               <!-- Section 1: Rates -->
               <Border Classes="section">
                 <StackPanel Spacing="8">
@@ -285,8 +337,54 @@
                 </StackPanel>
               </Border>
 
-              <!-- Section 2: Difficulty & Audio -->
+              <!-- Section 3: Long Notes -->
               <Border Classes="section">
+                <StackPanel Spacing="7">
+                  <TextBlock Text="LONG NOTES (LN)" FontSize="11" FontWeight="Bold" Foreground="#94a3b8" />
+                  <ListBox Classes="segmented" ItemsSource="{Binding LnModeOptions}" SelectedItem="{Binding SelectedLnModeOption}" />
+                  <StackPanel Orientation="Horizontal" Spacing="10" IsVisible="{Binding IsLnActive}">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <ComboBox Width="135" ItemsSource="{Binding LnDensityOptions}" SelectedItem="{Binding SelectedLnDensityOption}"
+                                IsVisible="{Binding IsLnToNotes}" />
+                      <ComboBox Width="135" ItemsSource="{Binding LnGapOptions}" SelectedItem="{Binding SelectedLnGapOption}"
+                                IsVisible="{Binding IsNotesToLn}" />
+                      <Button Classes="chip" Classes.selected="{Binding Is1xSelected}" Width="80"
+                              Content="1× speed" Command="{Binding Toggle1xSpeedCommand}" />
+                    </StackPanel>
+                  </StackPanel>
+                  <TextBlock Text="{Binding LnHintText}" Foreground="#8992a6" FontSize="11" TextWrapping="Wrap"
+                             IsVisible="{Binding IsLnActive}" />
+                </StackPanel>
+              </Border>
+
+              <!-- Section 4: Lanes (not saved between launches, so it never stays on by surprise; saved orders persist) -->
+              <Border Classes="section" x:Name="LanesSection">
+                <StackPanel Spacing="7">
+                  <TextBlock Text="LANES" FontSize="11" FontWeight="Bold" Foreground="#94a3b8" />
+                  <views:LanesEditor DataContext="{Binding Lanes}" />
+                  <WrapPanel IsVisible="{Binding IsMirrorActive}">
+                    <ListBox Classes="segmented" ItemsSource="{Binding LaneScopeOptions}" SelectedItem="{Binding SelectedLaneScope}"
+                             Margin="0,0,8,4" />
+                    <StackPanel Margin="0,0,8,4" Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsMirrorSection}">
+                      <TextBox Classes="cardfield" Text="{Binding MirrorStartText}" Width="64" Watermark="m:ss" />
+                      <TextBlock Text="–" Foreground="#94a3b8" VerticalAlignment="Center" />
+                      <TextBox Classes="cardfield" Text="{Binding MirrorEndText}" Width="64" Watermark="m:ss" />
+                      <Button Classes="subtle" Content="From preview" Padding="10,4" Command="{Binding UsePreviewSectionCommand}"
+                              ToolTip.Tip="Use the start and end set in the preview's section row" />
+                    </StackPanel>
+                    <Button Classes="chip" Classes.selected="{Binding Is1xSelected}" Width="80" Margin="0,0,0,4"
+                            Content="1× speed" Command="{Binding Toggle1xSpeedCommand}" />
+                  </WrapPanel>
+                  <CheckBox Content="Different random per rate" IsChecked="{Binding Lanes.RandomPerRate}"
+                            IsVisible="{Binding Lanes.IsRandomChoice}"
+                            ToolTip.Tip="Each rate gets its own random order instead of sharing the one above" />
+                  <TextBlock Text="{Binding MirrorHint}" Foreground="#8992a6" FontSize="11" TextWrapping="Wrap"
+                             IsVisible="{Binding IsMirrorActive}" />
+                </StackPanel>
+              </Border>
+            </StackPanel>
+              <!-- Section 2: Difficulty & Audio -->
+              <Border x:Name="DifficultySection" Classes="section" Grid.Column="1" Margin="5,0,0,0" VerticalAlignment="Top">
                 <StackPanel Spacing="10">
                   <TextBlock Text="DIFFICULTY &amp; AUDIO" FontSize="11" FontWeight="Bold" Foreground="#94a3b8" />
                   <Grid ColumnDefinitions="*,Auto,Auto">
@@ -304,16 +402,12 @@
                   <Grid x:Name="MsdOptionsLayout" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" SizeChanged="MsdLayout_SizeChanged">
                     <StackPanel x:Name="DifficultyAudioOptions" Grid.Column="0" Spacing="8" Margin="0,0,10,0">
                       <TextBlock Text="{Binding PreviewText}" Foreground="{StaticResource AccentBrush}" FontSize="12" TextWrapping="Wrap" />
-                      <TextBlock Text="Placeholders: {diff} {rate} {bpm} {bpm_orig} {od} {pct} {ln} {msd}"
+                      <TextBlock Text="Placeholders: {diff} {rate} {bpm} {bpm_orig} {od} {pct} {ln} {mirror} {msd}"
                                  Foreground="#94a3b8" FontSize="11" TextWrapping="Wrap" />
                   <Grid ColumnDefinitions="*,*">
                     <StackPanel Grid.Column="0" Spacing="5" Margin="0,2,8,0">
                       <CheckBox Content="Change pitch (nightcore / DT)" IsChecked="{Binding PitchEnabled}" FontSize="12" />
                       <CheckBox Content="Scale OD like DT/HT" IsChecked="{Binding ScaleOdEnabled}" FontSize="12" />
-                      <CheckBox Content="Send to osu! right away (no F5)" IsChecked="{Binding SendToOsu}" FontSize="12"
-                                ToolTip.Tip="Hands new rates, packs and marathons to a running osu!stable as an .osz, so they appear without a rescan. Applies to every tab." />
-                      <CheckBox Content="Cut audio after the last note" IsChecked="{Binding TrimRateAudio}" FontSize="12"
-                                ToolTip.Tip="Rate audio ends 3 s after the chart. Keeps sets under Bancho's upload size limit." />
                     </StackPanel>
                     <StackPanel Grid.Column="1" Spacing="6" Margin="8,2,0,0">
                       <StackPanel Orientation="Horizontal" Spacing="8">
@@ -368,50 +462,104 @@
                   </Grid>
                 </StackPanel>
               </Border>
-
-              <!-- Section 3: Long Notes -->
-              <Border Classes="section">
-                <StackPanel Spacing="7">
-                  <TextBlock Text="LONG NOTES (LN)" FontSize="11" FontWeight="Bold" Foreground="#94a3b8" />
-                  <ListBox Classes="segmented" ItemsSource="{Binding LnModeOptions}" SelectedItem="{Binding SelectedLnModeOption}" />
-                  <StackPanel Orientation="Horizontal" Spacing="10" IsVisible="{Binding IsLnActive}">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                      <ComboBox Width="135" ItemsSource="{Binding LnDensityOptions}" SelectedItem="{Binding SelectedLnDensityOption}"
-                                IsVisible="{Binding IsLnToNotes}" />
-                      <ComboBox Width="135" ItemsSource="{Binding LnGapOptions}" SelectedItem="{Binding SelectedLnGapOption}"
-                                IsVisible="{Binding IsNotesToLn}" />
-                      <Button Classes="chip" Classes.selected="{Binding Is1xSelected}" Width="80"
-                              Content="1× speed" Command="{Binding Toggle1xSpeedCommand}" />
-                    </StackPanel>
-                  </StackPanel>
-                  <TextBlock Text="{Binding LnHintText}" Foreground="#8992a6" FontSize="11" TextWrapping="Wrap"
-                             IsVisible="{Binding IsLnActive}" />
-                </StackPanel>
-              </Border>
-
-              <!-- Logs & Status -->
-              <StackPanel Spacing="4">
-                <Button Classes="tab" Content="{Binding LogsToggleLabel}" Command="{Binding ToggleLogsCommand}"
-                        HorizontalAlignment="Left" Padding="8,4" />
-                <TextBox IsReadOnly="True" AcceptsReturn="True" Height="100" TextWrapping="Wrap"
-                         Background="{StaticResource BgMainBrush}" Foreground="#cbd5e1" FontSize="11"
-                         Text="{Binding LogText}" IsVisible="{Binding LogsExpanded}" />
-                <TextBlock Text="{Binding StatusText}" Foreground="#94a3b8" FontSize="11.5" TextWrapping="Wrap" />
-              </StackPanel>
-            </StackPanel>
+            </Grid>
           </ScrollViewer>
+
+          <!-- Review: takes over the settings area (the chart card and library stay in view). Shared settings are chips,
+               rows are just name / rate / BPM. Enter = create, Esc = back (MainWindow.axaml.cs). -->
+          <Border x:Name="ReviewPanel" Grid.Row="1" IsVisible="{Binding IsReviewOpen}" Margin="10,4,14,8"
+                  Background="{StaticResource BgMainBrush}" BorderBrush="#365eae" BorderThickness="1"
+                  CornerRadius="{StaticResource RadiusCard}" Padding="16,14">
+            <DockPanel>
+              <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,10">
+                <TextBlock Text="{Binding ReviewHeader}" Foreground="White" FontWeight="Bold" FontSize="14" TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="{Binding ReviewSummary}" Foreground="#94a3b8" FontSize="12" TextWrapping="Wrap" />
+                <ItemsControl ItemsSource="{Binding ReviewChips}" Margin="0,2,0,0">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <WrapPanel Orientation="Horizontal" />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:ReviewChip">
+                      <Border Classes="reviewchip" Classes.strong="{Binding Strong}" Margin="0,0,6,6">
+                        <TextBlock Text="{Binding Text}" FontSize="11.5" FontWeight="SemiBold" />
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+
+              <Grid DockPanel.Dock="Bottom" ColumnDefinitions="Auto,Auto,*,Auto" Margin="0,10,0,0">
+                <Button Grid.Column="0" Classes="subtle" Content="← Back to settings" Padding="12,6" Margin="0,0,6,0"
+                        Command="{Binding CancelReviewCommand}" ToolTip.Tip="Esc" />
+                <Button Grid.Column="1" Classes="tab" Content="↶ Undo" Padding="12,6"
+                        IsEnabled="{Binding CanUndoReviewRemove}" Command="{Binding UndoReviewRemoveCommand}" />
+                <Button Grid.Column="3" x:Name="ConfirmReviewButton" Classes="primary" Content="{Binding ConfirmReviewLabel}"
+                        Padding="22,8" FontWeight="Bold" Command="{Binding ConfirmReviewCommand}" ToolTip.Tip="Enter" />
+              </Grid>
+
+              <Grid RowDefinitions="Auto,*">
+                <Border Grid.Row="0" Classes="colheadbar">
+                  <Grid ColumnDefinitions="*,64,64,36" Margin="10,0,0,0">
+                    <TextBlock Grid.Column="0" Text="DIFFICULTY NAME" Classes="reviewhead" />
+                    <TextBlock Grid.Column="1" Text="RATE" Classes="reviewhead" TextAlignment="Right" />
+                    <TextBlock Grid.Column="2" Text="BPM" Classes="reviewhead" TextAlignment="Right" />
+                  </Grid>
+                </Border>
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                  <ItemsControl x:Name="ReviewList" ItemsSource="{Binding ReviewItems}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:ReviewItem">
+                        <Border Classes="reviewrow" Classes.base="{Binding IsBase}">
+                          <Grid ColumnDefinitions="*,64,64,36" Margin="10,0,0,0">
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                              <TextBlock Text="{Binding Title}" Foreground="White" FontWeight="SemiBold" FontSize="12.5"
+                                         TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                              <TextBlock Text="{Binding Note}" Foreground="#c4b5fd" FontSize="11" VerticalAlignment="Center"
+                                         IsVisible="{Binding HasNote}" />
+                            </StackPanel>
+                            <TextBlock Grid.Column="1" Text="{Binding RateText}" Foreground="#e6bc59" FontWeight="Bold" FontSize="12.5"
+                                       TextAlignment="Right" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="2" Text="{Binding BpmText}" Foreground="#cbd5e1" FontSize="12.5"
+                                       TextAlignment="Right" VerticalAlignment="Center" />
+                            <Button Grid.Column="3" Classes="tab" Content="×" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                    Padding="8,0" FontSize="15" ToolTip.Tip="Don't create this one"
+                                    Command="{Binding $parent[ItemsControl].((vm:MainViewModel)DataContext).RemoveReviewItemCommand}"
+                                    CommandParameter="{Binding}" />
+                          </Grid>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+              </Grid>
+            </DockPanel>
+          </Border>
 
           <!-- Docked Bottom Action Area -->
           <StackPanel Grid.Row="2" Spacing="8" Margin="12,8,12,8">
-            <Button Classes="primary" Height="44" HorizontalAlignment="Stretch"
+            <Button Classes="primary" Height="44" HorizontalAlignment="Stretch" IsVisible="{Binding !IsReviewOpen}"
                     HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                     Content="{Binding CreateButtonLabel}" Command="{Binding CreateRatesCommand}" />
 
-            <Border Background="{StaticResource BgMainBrush}" BorderBrush="#222c42" BorderThickness="1"
+            <!-- Status strip: progress, the latest message and the log, docked next to the button that causes them. -->
+            <Border x:Name="RatesStatusStrip" Background="{StaticResource BgMainBrush}" BorderBrush="#222c42" BorderThickness="1"
                     CornerRadius="{StaticResource RadiusCard}" Padding="12,8">
               <StackPanel Spacing="6">
-                <TextBlock Text="{Binding ProgressLabel}" Foreground="#94a3b8" FontSize="12" />
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Grid.Column="0" Text="{Binding ProgressLabel}" Foreground="#cbd5e1" FontSize="12" FontWeight="SemiBold"
+                             VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                  <Button Grid.Column="1" Classes="tab" Content="{Binding LogsToggleLabel}" Command="{Binding ToggleLogsCommand}"
+                          Padding="8,2" FontSize="11" />
+                </Grid>
                 <ProgressBar Minimum="0" Maximum="1" Value="{Binding ProgressValue}" Height="8" IsVisible="{Binding IsBusy}" />
+                <TextBlock Text="{Binding StatusText}" Foreground="#94a3b8" FontSize="11.5" TextWrapping="Wrap"
+                           MaxLines="3" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding StatusText}"
+                           IsVisible="{Binding StatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                <TextBox IsReadOnly="True" AcceptsReturn="True" Height="110" TextWrapping="Wrap"
+                         Background="{StaticResource BgPanelBrush}" Foreground="#cbd5e1" FontSize="11"
+                         Text="{Binding LogText}" IsVisible="{Binding LogsExpanded}" />
               </StackPanel>
             </Border>
 

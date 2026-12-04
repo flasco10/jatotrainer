@@ -1,0 +1,85 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Jatotrainer.App.ViewModels"
+             x:Class="Jatotrainer.App.Views.LanesEditor"
+             x:DataType="vm:LanesViewModel">
+  <UserControl.Styles>
+    <!-- One square per lane: the number is the column it plays. Purple = moved, filled = picked for a swap. -->
+    <Style Selector="Button.lanecell">
+      <Setter Property="Width" Value="32" />
+      <Setter Property="Height" Value="32" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Background" Value="#1a2133" />
+      <Setter Property="BorderBrush" Value="#2b3550" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Foreground" Value="#cbd5e1" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.lanecell:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="#26304a" />
+    </Style>
+    <Style Selector="Button.lanecell.moved">
+      <Setter Property="BorderBrush" Value="#7c5ce6" />
+      <Setter Property="Foreground" Value="White" />
+    </Style>
+    <Style Selector="Button.lanecell.picked">
+      <Setter Property="Background" Value="#7c5ce6" />
+    </Style>
+    <Style Selector="Button.lanecell.picked:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="#8f74ef" />
+    </Style>
+    <Style Selector="Button.lanecell.kept">
+      <Setter Property="Opacity" Value="0.45" />
+    </Style>
+  </UserControl.Styles>
+
+  <StackPanel Spacing="7">
+    <WrapPanel IsVisible="{Binding IsAvailable}">
+      <ComboBox x:Name="LaneChoiceBox" Width="170" Margin="0,0,8,4"
+                ItemsSource="{Binding Choices}" SelectedItem="{Binding SelectedChoice}" />
+      <TextBox x:Name="LanePatternBox" Classes="cardfield" Width="140" Margin="0,0,8,4" FontFamily="Consolas,Menlo,monospace"
+               Text="{Binding PatternText}" Watermark="e.g. 2143" IsVisible="{Binding ShowPattern}"
+               ToolTip.Tip="The new lanes left to right: each number is the column that lane plays. Column ten is 10." />
+      <Button Classes="subtle" Content="Reroll" Padding="10,4" Margin="0,0,8,4"
+              Command="{Binding RerollCommand}" IsVisible="{Binding IsRandomChoice}" />
+    </WrapPanel>
+
+    <ItemsControl x:Name="LaneCells" ItemsSource="{Binding Cells}" IsVisible="{Binding ShowPattern}">
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate>
+          <WrapPanel />
+        </ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="vm:LaneCell">
+          <Button Classes="lanecell" Classes.moved="{Binding IsMoved}" Classes.picked="{Binding IsPicked}"
+                  Classes.kept="{Binding IsKept}" Margin="0,0,4,4"
+                  Content="{Binding Text}" Command="{Binding ClickCommand}" ToolTip.Tip="{Binding Tip}" />
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+
+    <CheckBox Content="Keep scratch column" IsChecked="{Binding KeepScratch}" IsVisible="{Binding HasSpecialColumn}"
+              ToolTip.Tip="This chart has a scratch column (special style). Keep it on the left while the other lanes move." />
+    <TextBlock Text="{Binding Error}" Foreground="#f87171" FontSize="11" TextWrapping="Wrap" IsVisible="{Binding HasError}" />
+    <TextBlock Text="{Binding Note}" Foreground="#8992a6" FontSize="11" TextWrapping="Wrap" IsVisible="{Binding HasNote}" />
+
+    <!-- Save the order for this key count; a saved one can be renamed or deleted. -->
+    <WrapPanel IsVisible="{Binding ShowPattern}">
+      <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,10,4" IsVisible="{Binding !IsSavedChoice}">
+        <TextBox x:Name="LaneSaveName" Classes="cardfield" Width="130" Text="{Binding SaveName}" Watermark="Name this order" />
+        <Button Classes="subtle" Content="Save as" Padding="10,4" Command="{Binding SaveCommand}" />
+      </StackPanel>
+      <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,10,4" IsVisible="{Binding IsSavedChoice}">
+        <TextBox Classes="cardfield" Width="130" Text="{Binding RenameText}" Watermark="Name" />
+        <Button Classes="subtle" Content="Rename" Padding="10,4" Command="{Binding RenameCommand}" />
+        <Button Classes="subtle" Content="Delete" Padding="10,4" Command="{Binding DeleteCommand}" />
+      </StackPanel>
+    </WrapPanel>
+    <TextBlock Text="{Binding SaveMessage}" Foreground="#a5b4fc" FontSize="11" TextWrapping="Wrap"
+               IsVisible="{Binding SaveMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+  </StackPanel>
+</UserControl>

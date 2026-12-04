@@ -19,6 +19,20 @@ public sealed partial class MainWindow : Window
         RateMsdControls.Margin = narrow ? new Thickness(0, 10, 0, 0) : new Thickness(0);
     }
 
+    // Two settings columns need ~860 px; below that, stack them with Difficulty & Audio last (rates/LN/mirror stay on top).
+    internal const double RatesTwoColumnMinWidth = 860;
+
+    private void RatesSettings_SizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        var twoColumns = e.NewSize.Width >= RatesTwoColumnMinWidth;
+        Grid.SetColumnSpan(RatesSettingsMain, twoColumns ? 1 : 2);
+        RatesSettingsMain.Margin = twoColumns ? new Thickness(0, 0, 5, 0) : new Thickness(0);
+        Grid.SetRow(DifficultySection, twoColumns ? 0 : 1);
+        Grid.SetColumn(DifficultySection, twoColumns ? 1 : 0);
+        Grid.SetColumnSpan(DifficultySection, twoColumns ? 1 : 2);
+        DifficultySection.Margin = twoColumns ? new Thickness(5, 0, 0, 0) : new Thickness(0, 10, 0, 0);
+    }
+
     private void BaseMsdPreset_SelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
         if (sender is ListBox list && list.SelectedItem is string format && DataContext is MainViewModel vm)
@@ -156,7 +170,27 @@ public sealed partial class MainWindow : Window
 
         KeyDown += (_, e) =>
         {
-            if (e.Handled || !(_vm.IsRatesTab && _vm.IsInlinePreviewOpen))
+            if (e.Handled || !_vm.IsRatesTab)
+                return;
+
+            // Review screen: Enter creates, Esc goes back (a focused button handles its own Enter first).
+            if (_vm.IsReviewOpen)
+            {
+                if (e.Key == Avalonia.Input.Key.Escape)
+                {
+                    _vm.CancelReviewCommand.Execute(null);
+                    e.Handled = true;
+                    return;
+                }
+                if (e.Key == Avalonia.Input.Key.Enter && e.Source is not TextBox && _vm.ConfirmReviewCommand.CanExecute(null))
+                {
+                    _ = _vm.ConfirmReviewCommand.ExecuteAsync(null);
+                    e.Handled = true;
+                    return;
+                }
+            }
+
+            if (!_vm.IsInlinePreviewOpen)
                 return;
 
             if (e.Key == Avalonia.Input.Key.Space && e.Source is not TextBox and not Button)

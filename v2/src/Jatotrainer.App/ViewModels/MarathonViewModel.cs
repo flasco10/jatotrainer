@@ -27,9 +27,12 @@ public sealed partial class MarathonEntryItem : ObservableObject
         Action<MarathonEntryItem> moveDown,
         Action<MarathonEntryItem> remove,
         Action<MarathonEntryItem> select,
-        Action onChanged)
+        Action onChanged,
+        LaneOrderStore? laneStore = null)
     {
         Info = info;
+        Lanes = new LanesViewModel(laneStore ?? new LaneOrderStore(), info.Keys, LaneOrder.SpecialColumn(info.Path));
+        Lanes.Changed += onChanged;
         OriginalBackgroundPath = originalBg;
         BaseLengthMs = baseLengthMs;
         _moveUp = moveUp;
@@ -40,6 +43,8 @@ public sealed partial class MarathonEntryItem : ObservableObject
     }
 
     public BeatmapInfo Info { get; }
+    /// <summary>This card's lane order (Off, a built-in, a saved order or a typed one).</summary>
+    public LanesViewModel Lanes { get; }
     public string? OriginalBackgroundPath { get; }
     public double BaseLengthMs { get; }
 
@@ -81,7 +86,7 @@ public sealed partial class MarathonEntryItem : ObservableObject
 
 public sealed partial class MarathonViewModel : ObservableObject
 {
-    private readonly string _draftPath = DraftStore.DraftPath(ConfigStore.ConfigPath, "marathon");
+    private readonly string _draftPath;
     private IReadOnlyList<BeatmapInfo> _allMaps = Array.Empty<BeatmapInfo>();
     private string? _songsDir;
     private string? _ffmpegPath;
@@ -112,9 +117,12 @@ public sealed partial class MarathonViewModel : ObservableObject
     [ObservableProperty] private bool _trim = true;
     [ObservableProperty] private bool _stopAtLastNote;
     [ObservableProperty] private bool _sizeTilesByLength;
-    [ObservableProperty] private bool _canOverwrite;  // shows the red Overwrite button after "already has this difficulty"
+    // The set already has this difficulty: the red Overwrite button replaces Build up front (checked as you type the
+    // name / creator / difficulty), instead of only after a build has failed.
+    [ObservableProperty] private bool _canOverwrite;
     private bool _overwriteNext;
     [ObservableProperty] private string _breakAllText = "";
+    [ObservableProperty] private string _bulkRateText = "";
     [ObservableProperty] private int _gap = 4;
     [ObservableProperty] private string _selectedPerRowOption = "4";
 
@@ -141,6 +149,20 @@ public sealed partial class MarathonViewModel : ObservableObject
     public bool HasNoSelectedTile => SelectedTile is null;
     public bool HasEntries => Entries.Count > 0;
     public bool IsQueueEmpty => Entries.Count == 0;
+    public bool CanBuildNew => !CanOverwrite;
+    public string OverwriteButtonLabel => $"Overwrite [{(string.IsNullOrWhiteSpace(Version) ? "Marathon" : Version.Trim())}]";
+    public string PitchAllLabel => Entries.Count > 0 && Entries.All(e => e.Pitch) ? "Pitch off for all" : "Pitch on for all";
+    public bool HasKeyMismatch => KeyMismatchWarning.Length > 0;
+    private int QueueKeys => Entries.Count > 0 ? Entries[0].Info.Keys : 0;
+    public string MatchKeysLabel => Entries.Count > 0 ? $"Show only {QueueKeys}K in library" : "";
+    public string RemoveMismatchedLabel
+    {
+        get
+        {
+            var n = Entries.Count(e => e.Info.Keys != QueueKeys);
+            return $"Remove {n} non-{QueueKeys}K song{(n == 1 ? "" : "s")}";
+        }
+    }
     public double SelectedTileZoom
     {
         get => SelectedTile?.Zoom ?? 1.0;
@@ -216,14 +238,52 @@ public sealed partial class MarathonViewModel : ObservableObject
     public Func<Task<string?>>? BrowseImageHandler { get; set; }
     public Action? OnBuildCompleted { get; set; }
     /// <summary>Set by the main view model: preview a chart at the given rates and pitch.</summary>
-    public Action<BeatmapInfo, List<double>, bool>? PreviewRequested { get; set; }
+    public Action<BeatmapInfo, List<double>, bool, MirrorRange?>? PreviewRequested { get; set; }
 
     [RelayCommand]
     private void PreviewEntry(MarathonEntryItem item)
-        => PreviewRequested?.Invoke(item.Info, RateBuilder.SplitRates(item.RateText, allowOriginal: true).Rates, item.Pitch);
+        => PreviewRequested?.Invoke(item.Info, RateBuilder.SplitRates(item.RateText, allowOriginal: true).Rates, item.Pitch,
+            item.Lanes.Order is { } order ? new MirrorRange(Order: order) : null);
 
-    public MarathonViewModel()
+    private LaneOrderStore _laneStore = new();
+    /// <summary>The saved lane orders (set by the main view model, shared with the Rates tab).</summary>
+    public LaneOrderStore LaneStore
     {
+        get => _laneStore;
+        set
+        {
+            _laneStore.Changed -= OnLaneStoreChanged;
+            _laneStore = value;
+            _laneStore.Changed += OnLaneStoreChanged;
+            OnLaneStoreChanged();
+        }
+    }
+    public IReadOnlyList<string> BulkLaneOptions => LaneBulk.Options(LaneStore);
+    [ObservableProperty] private string _selectedBulkLane = LaneBulk.Off;
+    [ObservableProperty] private string _bulkLanesText = "";
+    public bool IsBulkLaneCustom => SelectedBulkLane == LaneBulk.Custom;
+    partial void OnSelectedBulkLaneChanged(string value) => OnPropertyChanged(nameof(IsBulkLaneCustom));
+
+    private void OnLaneStoreChanged()
+    {
+        var keep = SelectedBulkLane;
+        OnPropertyChanged(nameof(BulkLaneOptions));
+        SelectedBulkLane = BulkLaneOptions.Contains(keep) ? keep : LaneBulk.Off;
+    }
+
+    [RelayCommand]
+    private void ApplyLanesToAll()
+        => StatusText = LaneBulk.Apply(Entries.Select(e => e.Lanes).ToList(), SelectedBulkLane, BulkLanesText, LaneStore);
+
+    /// <summary>A card whose typed lane order doesn't fit its chart (wrong key count or a typo) blocks the build.</summary>
+    private string? LanesProblem()
+        => Entries.FirstOrDefault(e => !e.Lanes.IsValid) is { } bad
+            ? $"Fix the lanes on {bad.Info.Title} [{bad.Info.Version}]: {bad.Lanes.Error}"
+            : null;
+
+    public MarathonViewModel(string? draftPath = null)
+    {
+        _draftPath = draftPath ?? DraftStore.DraftPath(ConfigStore.ConfigPath, "marathon");
         Entries.CollectionChanged += (_, _) =>
         {
             RenumberEntries();
@@ -233,7 +293,8 @@ public sealed partial class MarathonViewModel : ObservableObject
                 SelectTile(Entries.Count - 1);
             RebuildCollagePreview();
             NotifyQueueSummary();
-            BuildMarathonCommand.NotifyCanExecuteChanged();
+            BuildMarathonCommand.NotifyCanExecuteChanged();
+            OverwriteMarathonCommand.NotifyCanExecuteChanged();
         };
 
         var draft = DraftStore.LoadDraft<MarathonDraft>(_draftPath);
@@ -259,6 +320,7 @@ public sealed partial class MarathonViewModel : ObservableObject
         _allMaps = allMaps;
         GlobalSelectedMap = selectedMap;
         RefreshLibraryFilter();
+        RefreshOverwriteState();
     }
 
     partial void OnGlobalSelectedMapChanged(BeatmapInfo? value)
@@ -275,7 +337,7 @@ public sealed partial class MarathonViewModel : ObservableObject
 
     [RelayCommand]
     private void SortBy(string column) => SelectedSortOption = ChartLibrarySorter.Toggle(SelectedSortOption, column);
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanOverwriteNow))]
     private async Task OverwriteMarathon()
     {
         _overwriteNext = true;
@@ -283,20 +345,44 @@ public sealed partial class MarathonViewModel : ObservableObject
         finally { _overwriteNext = false; }
     }
 
+    private bool CanOverwriteNow() => CanOverwrite && CanBuild();
+
     partial void OnMarathonNameChanged(string value)
     {
-        CanOverwrite = false;
+        RefreshOverwriteState();
         OnPropertyChanged(nameof(OutputFolderPreview));
         SaveDraftNow();
     }
-    partial void OnCreatorChanged(string value) => SaveDraftNow();
-    partial void OnVersionChanged(string value)
+    partial void OnCreatorChanged(string value)
     {
-        CanOverwrite = false;  // a different difficulty name no longer clashes
+        RefreshOverwriteState();
         SaveDraftNow();
     }
-    partial void OnOdTextChanged(string value) => SaveDraftNow();
-    partial void OnHpTextChanged(string value) => SaveDraftNow();
+    partial void OnVersionChanged(string value)
+    {
+        RefreshOverwriteState();
+        OnPropertyChanged(nameof(OverwriteButtonLabel));
+        SaveDraftNow();
+    }
+    partial void OnOdTextChanged(string value)
+    {
+        RefreshOverwriteState();  // an invalid OD hides the clash: the build would stop on the OD first
+        SaveDraftNow();
+    }
+    partial void OnHpTextChanged(string value)
+    {
+        RefreshOverwriteState();
+        SaveDraftNow();
+    }
+
+    public void RefreshOverwriteState()
+        => CanOverwrite = MarathonBuilder.DifficultyExists(_songsDir, MarathonName, Creator, OdText, HpText, Version);
+
+    partial void OnCanOverwriteChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CanBuildNew));
+        OverwriteMarathonCommand.NotifyCanExecuteChanged();
+    }
     partial void OnSelectedBitrateOptionChanged(string value) => SaveDraftNow();
     partial void OnTrimChanged(bool value) => SaveDraftNow();
     partial void OnStopAtLastNoteChanged(bool value) => SaveDraftNow();
@@ -307,21 +393,79 @@ public sealed partial class MarathonViewModel : ObservableObject
         SaveDraftNow();
     }
 
+    // The "All songs" bar: rate and/or break for every card in one go (an empty box leaves that field alone).
+    [RelayCommand]
+    private void ApplyToAll()
+    {
+        var rateText = (BulkRateText ?? "").Trim().TrimEnd('x', 'X').Replace(',', '.');
+        var breakText = (BreakAllText ?? "").Trim();
+        if (rateText.Length == 0 && breakText.Length == 0)
+        {
+            StatusText = "Type a rate and/or a break length in the All songs bar first.";
+            return;
+        }
+        string? rate = null;
+        if (rateText.Length > 0)
+        {
+            if (!double.TryParse(rateText, NumberStyles.Float, CultureInfo.InvariantCulture, out var r) ||
+                !double.IsFinite(r) || r < 0.1 || r > 5.0)
+            {
+                StatusText = "Rate for all songs must be a number from 0.1 to 5 (1 = original).";
+                return;
+            }
+            rate = r.ToString("G", CultureInfo.InvariantCulture);
+        }
+        if (breakText.Length > 0 && !TrySetBreakForAll())
+            return;  // invalid break: its message stays
+        if (rate is not null)
+        {
+            foreach (var e in Entries)
+                e.RateText = rate;
+            StatusText = breakText.Length > 0
+                ? $"Set rate {rate}x and a {breakText}s break on all {Entries.Count} songs."
+                : $"Set rate {rate}x on all {Entries.Count} songs.";
+        }
+    }
+
+    [RelayCommand]
+    private void TogglePitchAll()
+    {
+        var on = !Entries.All(e => e.Pitch);
+        foreach (var e in Entries)
+            e.Pitch = on;
+    }
+
+    [RelayCommand]
+    private void RemoveMismatched()
+    {
+        if (Entries.Count == 0)
+            return;
+        var keys = QueueKeys;
+        var drop = Entries.Where(e => e.Info.Keys != keys).ToList();
+        foreach (var e in drop)
+            Entries.Remove(e);
+        SaveDraftNow();
+        StatusText = $"Removed {drop.Count} song{(drop.Count == 1 ? "" : "s")} that weren't {keys}K.";
+    }
+
     // One break length for every song instead of typing it into each card.
     [RelayCommand]
-    private void ApplyBreakToAll()
+    private void ApplyBreakToAll() => TrySetBreakForAll();
+
+    private bool TrySetBreakForAll()
     {
         var text = (BreakAllText ?? "").Trim().Replace(',', '.');
         if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds) ||
             !double.IsFinite(seconds) || seconds < 0 || seconds > 600)
         {
             StatusText = "Break for all songs must be a number of seconds from 0 to 600.";
-            return;
+            return false;
         }
         var value = seconds.ToString("G", CultureInfo.InvariantCulture);
         foreach (var e in Entries)
             e.BreakAfterText = value;
         StatusText = $"Set a {value}s break after all {Entries.Count} songs.";
+        return true;
     }
 
     partial void OnGapChanged(int value)
@@ -347,13 +491,18 @@ public sealed partial class MarathonViewModel : ObservableObject
     partial void OnIsBusyChanged(bool value)
     {
         OnPropertyChanged(nameof(BuildButtonLabel));
-        BuildMarathonCommand.NotifyCanExecuteChanged();
+        BuildMarathonCommand.NotifyCanExecuteChanged();
+        OverwriteMarathonCommand.NotifyCanExecuteChanged();
     }
 
     private void NotifyQueueSummary()
     {
         OnPropertyChanged(nameof(BuildButtonLabel));
         OnPropertyChanged(nameof(KeyMismatchWarning));
+        OnPropertyChanged(nameof(HasKeyMismatch));
+        OnPropertyChanged(nameof(MatchKeysLabel));
+        OnPropertyChanged(nameof(RemoveMismatchedLabel));
+        OnPropertyChanged(nameof(PitchAllLabel));
         OnPropertyChanged(nameof(HasEntries));
         OnPropertyChanged(nameof(IsQueueEmpty));
         OnPropertyChanged(nameof(SummaryStatsLine));
@@ -427,7 +576,7 @@ public sealed partial class MarathonViewModel : ObservableObject
         }
 
         var item = new MarathonEntryItem(
-            map, bg, lengthMs, MoveUp, MoveDown, RemoveItem, OnEntrySelected, OnEntryModified);
+            map, bg, lengthMs, MoveUp, MoveDown, RemoveItem, OnEntrySelected, OnEntryModified, LaneStore);
         Entries.Add(item);
         SelectTile(Entries.Count - 1);
         if (string.IsNullOrWhiteSpace(Creator) && !string.IsNullOrWhiteSpace(map.Creator) && map.Creator != "?")
@@ -544,12 +693,16 @@ public sealed partial class MarathonViewModel : ObservableObject
     private void RemoveItem(MarathonEntryItem item)
     {
         if (Entries.Remove(item))
+        {
+            item.Lanes.Detach();
             SaveDraftNow();
+        }
     }
 
     [RelayCommand]
     private void ClearQueue()
     {
+        foreach (var e in Entries) e.Lanes.Detach();
         Entries.Clear();
         DraftStore.ClearDraft(_draftPath);
         StatusText = "Cleared marathon queue.";
@@ -666,7 +819,7 @@ public sealed partial class MarathonViewModel : ObservableObject
                 try { len = MarathonBuilder.ChartLengthMs(info.Path, 1.0); }
                 catch { len = 90_000.0; }
 
-                var item = new MarathonEntryItem(info, bg, len, MoveUp, MoveDown, RemoveItem, OnEntrySelected, OnEntryModified)
+                var item = new MarathonEntryItem(info, bg, len, MoveUp, MoveDown, RemoveItem, OnEntrySelected, OnEntryModified, LaneStore)
                 {
                     RateText = e.Rate.ToString("G", CultureInfo.InvariantCulture),
                     Pitch = e.Pitch,
@@ -678,6 +831,8 @@ public sealed partial class MarathonViewModel : ObservableObject
                     Zoom = e.Zoom,
                     CustomBackgroundPath = e.BackgroundPath
                 };
+                // Older drafts only have the Mirror switch.
+                item.Lanes.Load(e.Lanes ?? (e.Mirror && info.Keys >= 2 ? LaneOrder.Mirror(info.Keys).Pattern : ""));
                 Entries.Add(item);
             }
 
@@ -737,6 +892,8 @@ public sealed partial class MarathonViewModel : ObservableObject
                 Path = e.Info.Path,
                 Rate = ParseEntryRate(e.RateText),
                 Pitch = e.Pitch,
+                Mirror = e.Lanes.Order?.IsMirror == true,
+                Lanes = e.Lanes.DraftText,
                 BreakAfter = double.TryParse(e.BreakAfterText, NumberStyles.Float, CultureInfo.InvariantCulture, out var brk) ? brk : 0.0,
                 Weight = double.TryParse(e.WeightText, NumberStyles.Float, CultureInfo.InvariantCulture, out var w) ? w : null,
                 Row = int.TryParse(e.SelectedRowOption, NumberStyles.Integer, CultureInfo.InvariantCulture, out var r) ? r : null,
@@ -766,7 +923,12 @@ public sealed partial class MarathonViewModel : ObservableObject
             return;
         }
 
-        CanOverwrite = false;
+        if (LanesProblem() is { } lanesProblem)
+        {
+            StatusText = lanesProblem;
+            return;
+        }
+
         IsBusy = true;
         ShowResultCard = false;
         ProgressValue = 0;
@@ -796,6 +958,7 @@ public sealed partial class MarathonViewModel : ObservableObject
                     OsuPath = e.Info.Path,
                     Rate = Math.Abs(rate - 1.0) <= 1e-9 ? 1.0 : rate,
                     Pitch = e.Pitch,
+                    Lanes = e.Lanes.Order,
                     BreakAfterSeconds = brk,
                     CustomBackgroundPath = e.CustomBackgroundPath,
                     Weight = weight,
@@ -850,6 +1013,7 @@ public sealed partial class MarathonViewModel : ObservableObject
             ShowResultCard = true;
             StatusText = $"Marathon created at {result.DestinationFolder}. {where}.";
             OnPropertyChanged(nameof(OutputFolderPreview));  // the set now exists: a rebuild would add a difficulty
+            RefreshOverwriteState();  // and this difficulty exists now, so building again means overwriting it
             OnBuildCompleted?.Invoke();
         }
         catch (DifficultyExistsException ex)

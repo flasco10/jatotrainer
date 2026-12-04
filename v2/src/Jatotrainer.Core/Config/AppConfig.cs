@@ -23,6 +23,7 @@ public sealed class AppConfig
     public bool HpOverrideEnabled { get; set; }
     public bool TrimRateAudio { get; set; } = true;
     public bool SendToOsu { get; set; } = true;
+    public bool ReviewBeforeConvert { get; set; } = true;
     public bool DisableUpdateCheck { get; set; }  // set by hand in the config file to stop the launch-time check
     /// <summary>Last normal (not maximised) window: x, y in screen pixels; width, height in DIPs.</summary>
     public int[]? WindowRect { get; set; }
@@ -39,6 +40,16 @@ public sealed class AppConfig
     public double PreviewDimOpacity { get; set; } = 0.78;
     public double PreviewVolume { get; set; } = 0.7;
     public string? PreviewSkinName { get; set; }
+    /// <summary>Lane orders the player saved by name. Each belongs to one key count. (The lane setting itself is
+    /// not saved: it starts Off on every launch, so a restart never shuffles by surprise.)</summary>
+    public List<SavedLaneOrder> LaneOrders { get; set; } = new();
+}
+
+public sealed class SavedLaneOrder
+{
+    public string Name { get; set; } = "";
+    public int Keys { get; set; }
+    public string Pattern { get; set; } = "";
 }
 
 public static class ConfigStore

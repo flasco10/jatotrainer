@@ -381,8 +381,9 @@ public sealed class RateGenerator
             throw new FileNotFoundException($"Source audio missing: {audio}");
 
         var rates = request.Rates.Distinct().ToList();
+        MirrorRange? MirrorFor(double rate) => request.MirrorByRate?.GetValueOrDefault(rate) ?? request.Mirror;
         foreach (var rate in rates)
-            RateBuilder.ValidateRate(rate, allowOriginal: lnActive);
+            RateBuilder.ValidateRate(rate, allowOriginal: lnActive || MirrorFor(rate) is not null);
 
         var hasScaledRate = rates.Any(r => Math.Abs(r - 1.0) >= 1e-9);
         var events = doc.GetSection("Events");
@@ -451,7 +452,7 @@ public sealed class RateGenerator
                     (osuText, newVer, _, _) = RateBuilder.BuildRate(
                         doc, rate, request.Format, request.ScaleOd, newAudio,
                         request.OdOverride, request.HpOverride,
-                        request.LnMode, request.LnDensity, request.LnGap, request.MsdVersion);
+                        request.LnMode, request.LnDensity, request.LnGap, request.MsdVersion, MirrorFor(rate));
                     onLog?.Invoke("        using original audio");
                 }
                 else
@@ -481,7 +482,7 @@ public sealed class RateGenerator
                     (osuText, newVer, _, _) = RateBuilder.BuildRate(
                         doc, rate, request.Format, request.ScaleOd, newAudio,
                         request.OdOverride, request.HpOverride,
-                        request.LnMode, request.LnDensity, request.LnGap, request.MsdVersion);
+                        request.LnMode, request.LnDensity, request.LnGap, request.MsdVersion, MirrorFor(rate));
 
                     if (reusable)
                     {

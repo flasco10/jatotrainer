@@ -38,6 +38,19 @@ The same tab can convert note types, on its own or together with a rate:
 - LN → Notes: long notes become normal notes (only the head, head and tail, or a stream along the hold).
 - Notes → LN: notes become long notes that last until the next note in the column. Gap sets how early they end.
 
+### Lanes
+
+Moves the chart's columns to other lanes. Orders are read left to right as the new lanes: on 4K, `2143` means lane 1 plays what column 2 had. Column ten is written `10`, so a 10K order needs no spaces (`21436587109`).
+
+- Pick a built-in: Mirror, Swap hands, Flip each hand, Swap pairs, Rotate left/right, Random (with Reroll) or Random per hand. Each one is worked out for the chart's key count; odd key counts keep the middle column.
+- Or type your own order, or click two lane squares to swap them. Mistakes are explained as you type.
+- Save as stores an order for its key count; saved orders can be renamed or deleted.
+- Whole map or a section only. Different random per rate gives each rate its own random order.
+- 8K special-style maps keep the scratch column in place unless you untick Keep scratch column.
+- The difficulty name gets `[Mirror]` or `[Lanes 2143]`, the preview plays the moved chart, and MSD is calculated on it.
+
+Lanes always start off when the app opens; only your saved orders are kept. Pack and Marathon cards each have their own Lanes button, and Lanes for all sets every card it fits.
+
 ### MSD names and base difficulty
 
 Add `{msd}` to the rate changer's difficulty-name format, for example `{diff} ({rate}x) [{msd} MSD]`. Click **Add MSD**, immediately to the left of **Presets**, to insert the placeholder and open the MSD options panel. Adding `{msd}` manually or selecting a preset containing it opens the same panel automatically. The panel stays visible while the placeholder is present; **Remove** removes the MSD placeholder/label and hides the panel. Calculator and base-difficulty options live inside this panel rather than taking extra rows in the audio settings. Choose 0.72.3 (default), 0.73.0 or 0.75.0; the latter shows the chordjack warning. Each 4K rating is calculated from the generated notes after rate and LN transformations.

@@ -18,6 +18,9 @@ public sealed class MarathonChartEntry
     public required string OsuPath { get; init; }
     public double Rate { get; init; } = 1.0;
     public bool Pitch { get; init; } = true;
+    public bool Mirror { get; init; }
+    /// <summary>A lane order for this song; when set it replaces <see cref="Mirror"/>.</summary>
+    public LaneOrder? Lanes { get; init; }
     public double BreakAfterSeconds { get; init; }
     public string? CustomBackgroundPath { get; init; }
     public double? Weight { get; init; }
@@ -638,6 +641,30 @@ public static class MarathonBuilder
         public CropFocus Focus { get; init; }
     }
 
+    /// <summary>True when a build with these settings would hit "this marathon already has [version]": the set exists,
+    /// jatotrainer made it, and it already has this difficulty's .osu. Settings that wouldn't validate count as false.</summary>
+    public static bool DifficultyExists(string? songsDir, string name, string creator, string odText, string hpText, string? version)
+    {
+        if (string.IsNullOrWhiteSpace(songsDir) || !Directory.Exists(songsDir))
+            return false;
+        try
+        {
+            var (validName, validCreator, _, _, folderName) = PackBuilder.ValidateSettings(name, creator, odText, hpText, "marathon");
+            var destination = Path.Combine(Path.GetFullPath(songsDir), folderName);
+            if (!Directory.Exists(destination) || !IsJatotrainerSet(destination))
+                return false;
+            var ver = string.IsNullOrWhiteSpace(version) ? "Marathon" : version.Trim();
+            var rawStem = $"Various Artists - {PackBuilder.PlainTitle(validName)} ({validCreator}) [{ver}]";
+            var filename = RateBuilder.FitStem(
+                destination, rawStem, ".osu", maxStem: 180, fallbackPrefix: "marathon", fallbackSeed: rawStem) + ".osu";
+            return File.Exists(Path.Combine(destination, filename));
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
     public static async Task<MarathonBuildResult> BuildMarathonAsync(
         MarathonBuildRequest request,
         IProgress<(double Fraction, string Message)>? progress = null,
@@ -697,6 +724,10 @@ public static class MarathonBuilder
             var path = Path.GetFullPath(entry.OsuPath);
             var folder = Path.GetDirectoryName(path) ?? throw new ArgumentException($"Invalid chart path: {entry.OsuPath}");
             var doc = OsuFile.Parse(path);
+            if (entry.Lanes is { IsIdentity: false } lanes)
+                MapMirror.Apply(doc, order: lanes);
+            else if (entry.Mirror)
+                MapMirror.Apply(doc);
             var general = doc.GetSection("General");
             var meta = doc.GetSection("Metadata");
             var diff = doc.GetSection("Difficulty");

@@ -156,5 +156,8 @@ public sealed record RateGenerationRequest(
     bool TrimAudio = true,
     string MsdVersion = "0.72.3",
     bool IncludeBaseMsd = false,
-    string BaseMsdFormat = "{diff} [{msd} MSD]"
+    string BaseMsdFormat = "{diff} [{msd} MSD]",
+    Jatotrainer.Core.Transform.MirrorRange? Mirror = null,
+    // "Different random per rate": each rate's own lane order (falls back to Mirror for a rate not listed).
+    IReadOnlyDictionary<double, Jatotrainer.Core.Transform.MirrorRange>? MirrorByRate = null
 );

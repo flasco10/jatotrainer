@@ -132,7 +132,8 @@ public static class ChartPreviewBuilder
         double rate = 1.0,
         LnMode lnMode = LnMode.Off,
         LnDensity lnDensity = LnDensity.Head,
-        LnGap lnGap = LnGap.Beat1_4)
+        LnGap lnGap = LnGap.Beat1_4,
+        MirrorRange? lanes = null)
     {
         var doc = OsuFile.Parse(osuPath);
         var csRaw = OsuFile.GetKv(doc.GetSection("Difficulty"), "CircleSize");
@@ -142,6 +143,9 @@ public static class ChartPreviewBuilder
 
         IReadOnlyList<string> timingLines = doc.GetSection("TimingPoints");
         IReadOnlyList<string> hitLines = doc.GetSection("HitObjects");
+
+        if (lanes is not null)  // before LN and rate, like the rate builder: section times are on the original map
+            hitLines = MapMirror.MirrorObjects(hitLines, keys, lanes.StartMs, lanes.EndMs, lanes.Order);
 
         if (lnMode != LnMode.Off)
             hitLines = LnTransformer.TransformHitObjects(hitLines, timingLines, keys, lnMode, lnDensity, lnGap, doc.GetSection("Events"));

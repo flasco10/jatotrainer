@@ -25,6 +25,17 @@ public enum AppTab
 
 public sealed record BadgeItem(string Text, bool IsLnBadge = false, bool IsMsdBadge = false);
 
+/// <summary>One difficulty about to be written, shown in the review list before converting. Rate null = base MSD rename.
+/// Settings every row shares (LN, mirror, pitch, OD/HP, bitrate) are review chips, not repeated per row.</summary>
+public sealed record ReviewItem(string Title, string RateText, string BpmText, string Note, double? Rate)
+{
+    public bool IsBase => Rate is null;
+    public bool HasNote => Note.Length > 0;
+}
+
+/// <summary>A setting that applies to every difficulty in the review. Strong = it changes the chart itself (LN, mirror).</summary>
+public sealed record ReviewChip(string Text, bool Strong);
+
 public sealed partial class RateChipItem : ObservableObject
 {
     private readonly Action<double> _toggle;
@@ -70,8 +81,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private bool _syncingOd;
 
     public PreviewViewModel Preview { get; } = new();
-    public PackViewModel Pack { get; } = new();
-    public MarathonViewModel Marathon { get; } = new();
+    public PackViewModel Pack { get; }
+    public MarathonViewModel Marathon { get; }
     public StepManiaViewModel StepMania { get; } = new();
 
     private readonly string? _configPath;
@@ -79,7 +90,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public MainViewModel(string? configPath = null)
     {
         _configPath = configPath;
+        // Drafts sit next to the config, so a test's temp config never touches the real drafts.
+        Pack = new PackViewModel(configPath is null ? null : DraftStore.DraftPath(configPath, "pack"));
+        Marathon = new MarathonViewModel(configPath is null ? null : DraftStore.DraftPath(configPath, "marathon"));
         _config = ConfigStore.Load(configPath);
+        LaneStore = new LaneOrderStore(_config.LaneOrders, () => ConfigStore.Save(_config, _configPath));
+        Lanes = new LanesViewModel(LaneStore);
+        Lanes.Changed += OnMirrorChanged;
+        Pack.LaneStore = Marathon.LaneStore = LaneStore;
         StepMania.LoadPreferences(_config.Converter, () => ConfigStore.Save(_config, _configPath));
         SongsDir = SongsScanner.NormalizeSongsDir(_config.SongsDir) ?? SongsScanner.FindSongsFolder();
         Preview.RefreshSkins(SongsDir);
@@ -123,6 +141,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _scaleOdEnabled = _config.ScaleOd;
         _trimRateAudio = _config.TrimRateAudio;
         _sendToOsu = _config.SendToOsu;
+        _reviewBeforeConvert = _config.ReviewBeforeConvert;
         _fixedOdEnabled = _config.OdOverrideEnabled;
         _fixedOdText = _config.OdOverride;
         _fixedHpEnabled = _config.HpOverrideEnabled;
@@ -198,12 +217,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var lnMode = CurrentLnMode;
         var density = CurrentLnDensity;
         var gap = CurrentLnGap;
-        var rates = RateBuilder.SplitRates(RatesText, IsLnActive).Rates.Take(3).ToArray();
+        var rates = RateBuilder.SplitRates(RatesText, AllowOriginalRate).Rates.Take(3).ToArray();
+        var mirrors = rates.Select(MirrorFor).ToArray();
+        var mirror = string.Join(";", mirrors.Select(m => m?.ToString() ?? "-"));
         var path = map.Path;
         var includeBase = IsMsdEnabled && IncludeBaseMsd;
         var baseFormat = BaseMsdFormat;
         string key;
-        try { var info = new FileInfo(path); key = $"{path}|{info.LastWriteTimeUtc.Ticks}|{info.Length}|{version}|{format}|{RatesText}|{lnMode}|{density}|{gap}|{FixedOdText}|{FixedOdEnabled}|{ScaleOdEnabled}|{includeBase}|{baseFormat}"; }
+        try { var info = new FileInfo(path); key = $"{path}|{info.LastWriteTimeUtc.Ticks}|{info.Length}|{version}|{format}|{RatesText}|{lnMode}|{density}|{gap}|{FixedOdText}|{FixedOdEnabled}|{ScaleOdEnabled}|{includeBase}|{baseFormat}|{mirror}"; }
         catch { key = path + "|missing|" + version; }
         if (_msdDisplayKey == key) return;
         _msdDisplayKey = key;
@@ -220,9 +241,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             {
                 var document = OsuFile.Parse(path);
                 var msd = OsuMsd.Calculate(document, version);
-                var names = enabled ? rates.Where(r => Math.Abs(r - 1) > 1e-9 || lnMode != LnMode.Off)
-                    .Select(r => RateBuilder.BuildRate(document, r, format, scaleOd, odOverride: od,
-                        lnMode: lnMode, lnDensity: density, lnGap: gap, msdVersion: version).NewVersion).ToArray() : Array.Empty<string>();
+                var names = enabled ? rates.Select((r, i) => (Rate: r, Mirror: mirrors[i]))
+                    .Where(x => Math.Abs(x.Rate - 1) > 1e-9 || lnMode != LnMode.Off || x.Mirror is not null)
+                    .Select(x => RateBuilder.BuildRate(document, x.Rate, format, scaleOd, odOverride: od,
+                        lnMode: lnMode, lnDensity: density, lnGap: gap, msdVersion: version, mirror: x.Mirror).NewVersion).ToArray() : Array.Empty<string>();
                 if (includeBase)
                 {
                     var baseName = RateBuilder.FormatVersion(baseFormat, OsuMsd.OriginalName(document), 1,
@@ -304,6 +326,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _lnHintText = "";
     [ObservableProperty] private bool _is1xSelected;
 
+    // Lanes (mirror and other orders): not saved to the config on purpose, so a restart never moves lanes by surprise.
+    // Only the list of saved orders persists.
+    public LaneOrderStore LaneStore { get; }
+    public LanesViewModel Lanes { get; }
+    public IReadOnlyList<string> LaneScopeOptions { get; } = ["Whole map", "Section"];
+    [ObservableProperty] private string _selectedLaneScope = "Whole map";
+    [ObservableProperty] private string _mirrorStartText = "";
+    [ObservableProperty] private string _mirrorEndText = "";
+
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CompactOdText))] private double _compactOd = 8.0;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CompactHpText))] private double _compactHp = 5.0;
     // Always a dot for decimals (the window's own number formatting follows the PC's locale: "1,25").
@@ -319,6 +350,34 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _showResultCard;
     [ObservableProperty] private string _resultTitle = "";
     [ObservableProperty] private string _resultSubtitle = "";
+
+    // Review list shown before converting: each item can be removed (x), removals undone, then Continue or Cancel.
+    [ObservableProperty] private bool _reviewBeforeConvert = true;
+    [ObservableProperty] private bool _isReviewOpen;
+    [ObservableProperty] private string _reviewHeader = "";
+    public ObservableCollection<ReviewItem> ReviewItems { get; } = new();
+    public ObservableCollection<ReviewChip> ReviewChips { get; } = new();
+    public string ReviewSummary
+    {
+        get
+        {
+            var created = ReviewItems.Count(i => !i.IsBase);
+            var parts = new List<string>();
+            if (created > 0) parts.Add($"{created} new difficult{(created == 1 ? "y" : "ies")} will be added to this set");
+            if (ReviewItems.Any(i => i.IsBase)) parts.Add("the base difficulty gets its MSD name");
+            return parts.Count == 0 ? "Nothing left to create: Undo, or go back to the settings." : string.Join(" · ", parts);
+        }
+    }
+    public string ConfirmReviewLabel
+    {
+        get
+        {
+            var created = ReviewItems.Count(i => !i.IsBase);
+            return created > 0 ? $"Create {created} rate{(created == 1 ? "" : "s")}" : ReviewItems.Count > 0 ? "Update base MSD" : "Create";
+        }
+    }
+    private readonly Stack<(int Index, ReviewItem Item)> _reviewRemoved = new();
+    public bool CanUndoReviewRemove => _reviewRemoved.Count > 0;
 
     public bool IsRatesTab => ActiveTab == AppTab.Rates;
     public bool IsPackTab => ActiveTab == AppTab.Pack;
@@ -356,9 +415,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public string SidebarToggleLabel => SidebarExpanded ? "Hide library" : "Show library";
     /// <summary>The Keys column only says something when the list mixes key counts.</summary>
     public bool ShowKeysColumn => VisibleMaps.Select(m => m.Keys).Distinct().Skip(1).Any();
-    public string LogsToggleLabel => LogsExpanded ? "Collapse conversion logs  ▴" : "Expand conversion logs  ▾";
+    public string LogsToggleLabel => LogsExpanded ? "Hide log  ▴" : "Show log  ▾";
     private bool _scanning;  // a library scan also sets IsBusy; the button must not claim it's creating rates
-    public string CreateButtonLabel => !IsBusy ? (IsMsdEnabled && IncludeBaseMsd && RateBuilder.SplitRates(RatesText, IsLnActive).Rates.Count == 0 ? "Update base MSD" : "Create rates") : _scanning ? "Scanning library…" : "Creating rates…";
+    public string CreateButtonLabel => !IsBusy ? (IsMsdEnabled && IncludeBaseMsd && RateBuilder.SplitRates(RatesText, AllowOriginalRate).Rates.Count == 0 ? "Update base MSD" : "Create rates") : _scanning ? "Scanning library…" : "Creating rates…";
     public string CompactPitchLabel => PitchEnabled ? "Pitch on" : "Pitch off";
 
     public LnMode CurrentLnMode => Enum.GetValues<LnMode>().FirstOrDefault(m => LnTransformer.ModeLabel(m) == SelectedLnModeOption);
@@ -367,6 +426,67 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public bool IsLnActive => CurrentLnMode != LnMode.Off;
     public bool IsLnToNotes => CurrentLnMode == LnMode.LnToNotes;
     public bool IsNotesToLn => CurrentLnMode == LnMode.NotesToLn;
+    public bool IsMirrorActive => Lanes.IsActive;
+    public bool IsMirrorSection => IsMirrorActive && SelectedLaneScope == "Section";
+    /// <summary>LN and mirror change the chart, so a 1.0x copy is worth making.</summary>
+    public bool AllowOriginalRate => IsLnActive || IsMirrorActive;
+
+    /// <summary>The mirror to apply, or null when it's off or its section isn't valid yet.</summary>
+    public MirrorRange? CurrentMirror
+    {
+        get
+        {
+            if (!IsMirrorActive || Lanes.Order is not { } order) return null;
+            if (!IsMirrorSection) return new MirrorRange(Order: order);
+            var start = SectionCutter.ParseTime(MirrorStartText);
+            var end = SectionCutter.ParseTime(MirrorEndText);
+            return start is not null && end > start ? new MirrorRange(start, end, order) : null;
+        }
+    }
+
+    // "Different random per rate": each rate gets its own order, kept until the lanes change or Reroll is pressed.
+    // The first rate uses the order shown in the box.
+    private readonly Dictionary<double, LaneOrder> _perRateOrders = new();
+    public bool IsRandomPerRate => Lanes.RandomPerRate && Lanes.IsRandomChoice && IsMirrorActive;
+
+    /// <summary>The lanes to apply at this rate.</summary>
+    public MirrorRange? MirrorFor(double rate)
+    {
+        var range = CurrentMirror;
+        if (range is null || !IsRandomPerRate) return range;
+        var first = RateBuilder.SplitRates(RatesText, AllowOriginalRate).Rates.FirstOrDefault();
+        if (Math.Abs(rate - first) < 1e-9) return range;
+        if (!_perRateOrders.TryGetValue(rate, out var order))
+            _perRateOrders[rate] = order = Lanes.NextRandom()!;
+        return range with { Order = order };
+    }
+
+    public string MirrorHint => !IsMirrorActive || !Lanes.IsValid ? ""
+        : !IsMirrorSection ? (IsRandomPerRate ? "Every rate gets its own random order; the names show each one. 1× speed is allowed."
+            : "Read left to right as the new lanes: each digit is the column that lane plays. 1× speed is allowed.")
+        : CurrentMirror is null ? "Type the section like 1:05 – 1:30 (times on the original map), or take it from the preview."
+        : "Only notes starting in this range move; holds that would run into a moved note are shortened.";
+
+    partial void OnSelectedLaneScopeChanged(string value) => OnMirrorChanged();
+    partial void OnMirrorStartTextChanged(string value) => OnMirrorChanged();
+    partial void OnMirrorEndTextChanged(string value) => OnMirrorChanged();
+
+    private void OnMirrorChanged()
+    {
+        _perRateOrders.Clear();
+        OnPropertyChanged(nameof(IsRandomPerRate));
+        OnPropertyChanged(nameof(IsMirrorActive));
+        OnPropertyChanged(nameof(IsMirrorSection));
+        OnPropertyChanged(nameof(MirrorHint));
+        RefreshDerivedOptions();
+    }
+
+    [RelayCommand]
+    private void UsePreviewSection()
+    {
+        MirrorStartText = Preview.SectionStartText;
+        MirrorEndText = Preview.SectionEndText;
+    }
 
     public int CurrentBitrate => int.TryParse(SelectedBitrateOption.Split(' ')[0], out var b) ? b : RateBuilder.DefaultBitrate;
 
@@ -511,6 +631,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             CardMapper = $" · by {value.Creator}";
             LoadBackgroundAsync(value.Path);
             LoadChartHpAsync(value.Path);
+            Lanes.SetChart(value.Keys, LaneOrder.SpecialColumn(value.Path));
         }
         RefreshDerivedOptions();
         SyncBuildersContext();
@@ -530,6 +651,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private void SortBy(string column) => SelectedSortOption = ChartLibrarySorter.Toggle(SelectedSortOption, column);
 
     partial void OnRatesTextChanged(string value) => RefreshDerivedOptions();
+    partial void OnReviewBeforeConvertChanged(bool value)
+    {
+        _config.ReviewBeforeConvert = value;
+        ConfigStore.Save(_config, _configPath);
+    }
+    partial void OnIsReviewOpenChanged(bool value) => CreateRatesCommand.NotifyCanExecuteChanged();
     partial void OnSendToOsuChanged(bool value)
     {
         _config.SendToOsu = value;
@@ -729,11 +856,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         if (_suppressOptions)
             return;
+        IsReviewOpen = false;  // a setting or the map changed: the list no longer matches what would be made
         OnPropertyChanged(nameof(IsMsdEnabled));
         OnPropertyChanged(nameof(ShowRateChordjackWarning));
 
-        var (rates, ignored) = RateBuilder.SplitRates(RatesText, allowOriginal: IsLnActive);
-        var rule = IsLnActive ? "rates must be 0.1–5" : "rates must be 0.1–5 and not 1";
+        var (rates, ignored) = RateBuilder.SplitRates(RatesText, AllowOriginalRate);
+        var rule = AllowOriginalRate ? "rates must be 0.1–5" : "rates must be 0.1–5 and not 1";
         RatesWarning = ignored.Count > 0
             ? $"Ignored: {string.Join(", ", ignored)} ({rule}, use a dot for decimals)"
             : "";
@@ -770,6 +898,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             badges.Add(new BadgeItem($"OD {cardOd}"));
             if (!string.IsNullOrEmpty(lnTag))
                 badges.Add(new BadgeItem(lnTag, IsLnBadge: true));
+            if (CurrentMirror is { } cardMirror)
+                badges.Add(new BadgeItem(cardMirror.Tag, IsLnBadge: true));
         }
         if (SelectedMap is not null && CardMsdText.Length > 0) badges.Add(new BadgeItem(CardMsdText, IsMsdBadge: true));
         CardBadges = badges;
@@ -790,15 +920,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 finally { _syncingOd = false; }
             }
             var previewRates = rates.Count > 0 ? rates.Take(3) : [sample];
-            var names = previewRates.Select(r =>
-            {
-                var effOd = ov is { } ovVal
-                    ? ovVal.ToString("G", CultureInfo.InvariantCulture)
-                    : ScaleOdEnabled && double.TryParse(od, NumberStyles.Float, CultureInfo.InvariantCulture, out var odNum)
-                        ? RateBuilder.ScaleOd(odNum, r).ToString("G", CultureInfo.InvariantCulture)
-                        : od;
-                return RateBuilder.FormatVersion(FormatText, ver, r, bpm, effOd, lnTag);
-            });
+            var names = previewRates.Select(r => FormatRateName(r, ver, bpm, od, ov, lnTag));
             PreviewText = "Preview:  " + string.Join("   |   ", names);
             if (IsMsdEnabled && IncludeBaseMsd)
             {
@@ -820,16 +942,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     }
 
     // A Pack / Marathon queue card being previewed in its own window. While set, the Rates tab doesn't drive the preview.
-    private (BeatmapInfo Map, List<double> Rates, bool Pitch, string Title)? _cardPreview;
+    private (BeatmapInfo Map, List<double> Rates, bool Pitch, string Title, MirrorRange? Lanes)? _cardPreview;
 
     /// <summary>Set by the main window: shows (or brings forward) the card preview window.</summary>
     public Action? OpenCardPreviewWindow { get; set; }
     public string CardPreviewTitle => _cardPreview is { } c ? $"Preview · {c.Title}" : "Preview";
 
-    /// <summary>Play a queue card's chart at its own rate(s) and pitch (no LN: cards don't have it).</summary>
-    public void PreviewCard(BeatmapInfo map, List<double> rates, bool pitch)
+    /// <summary>Play a queue card's chart at its own rate(s), pitch and lanes (no LN: cards don't have it).</summary>
+    public void PreviewCard(BeatmapInfo map, List<double> rates, bool pitch, MirrorRange? lanes)
     {
-        _cardPreview = (map, rates.Count > 0 ? rates : [1.0], pitch, $"{map.ArtistTitle} [{map.Version}]");
+        _cardPreview = (map, rates.Count > 0 ? rates : [1.0], pitch, $"{map.ArtistTitle} [{map.Version}]", lanes);
         OnPropertyChanged(nameof(CardPreviewTitle));
         SyncPreviewContext();
         OpenCardPreviewWindow?.Invoke();
@@ -846,7 +968,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private void SyncPreviewContext()
     {
         var card = _cardPreview;
-        var rates = card?.Rates ?? RateBuilder.SplitRates(RatesText, allowOriginal: IsLnActive).Rates;
+        var rates = card?.Rates ?? RateBuilder.SplitRates(RatesText, AllowOriginalRate).Rates;
         // One chip per chosen rate, so any of them can be previewed (it used to always be the first).
         var labels = rates.Select(r => r.ToString("0.###", CultureInfo.InvariantCulture) + "x").ToList();
         if (!labels.SequenceEqual(PreviewRateOptions))
@@ -860,7 +982,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var previewRate = index >= 0 ? rates[index] : 1.0;
         if (card is { } c)
         {
-            Preview.SyncContext(c.Map, previewRate, c.Pitch, LnMode.Off, CurrentLnDensity, CurrentLnGap, isTabActive: true);
+            Preview.SyncContext(c.Map, previewRate, c.Pitch, LnMode.Off, CurrentLnDensity, CurrentLnGap, isTabActive: true, lanes: c.Lanes);
             return;
         }
         Preview.SyncContext(
@@ -870,12 +992,23 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             CurrentLnMode,
             CurrentLnDensity,
             CurrentLnGap,
-            IsRatesTab && IsInlinePreviewOpen);
+            IsRatesTab && IsInlinePreviewOpen,
+            MirrorFor(previewRate));
+    }
+
+    private string FormatRateName(double r, string ver, double bpm, string od, double? ov, string lnTag)
+    {
+        var effOd = ov is { } ovVal
+            ? ovVal.ToString("G", CultureInfo.InvariantCulture)
+            : ScaleOdEnabled && double.TryParse(od, NumberStyles.Float, CultureInfo.InvariantCulture, out var odNum)
+                ? RateBuilder.ScaleOd(odNum, r).ToString("G", CultureInfo.InvariantCulture)
+                : od;
+        return RateBuilder.FormatVersion(FormatText, ver, r, bpm, effOd, lnTag, mirror: MirrorFor(r)?.Tag ?? "");
     }
 
     private bool _formatValid = true;
-    private bool CanGenerate() => !IsBusy && _formatValid && SelectedMap is not null &&
-                                  (RateBuilder.SplitRates(RatesText, IsLnActive).Rates.Count > 0 || IsMsdEnabled && IncludeBaseMsd);
+    private bool CanGenerate() => !IsBusy && !IsReviewOpen && (!IsMirrorActive || CurrentMirror is not null) && _formatValid && SelectedMap is not null &&
+                                  (RateBuilder.SplitRates(RatesText, AllowOriginalRate).Rates.Count > 0 || IsMsdEnabled && IncludeBaseMsd);
 
     [RelayCommand]
     private void SelectTab(AppTab tab) => ActiveTab = tab;
@@ -1196,7 +1329,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public void ToggleRate(double rate)
     {
-        var (cur, _) = RateBuilder.SplitRates(RatesText, IsLnActive);
+        var (cur, _) = RateBuilder.SplitRates(RatesText, AllowOriginalRate);
         var updated = cur.Any(x => Math.Abs(x - rate) < 1e-9)
             ? cur.Where(x => Math.Abs(x - rate) >= 1e-9).ToList()
             : cur.Append(rate).OrderBy(x => x).ToList();
@@ -1210,9 +1343,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private void AddSliderRate()
     {
         var r = Math.Round(RateSliderValue, 2);
-        if (!IsLnActive && Math.Abs(r - 1.0) <= 1e-9)
+        if (!AllowOriginalRate && Math.Abs(r - 1.0) <= 1e-9)
             return;
-        var (cur, _) = RateBuilder.SplitRates(RatesText, IsLnActive);
+        var (cur, _) = RateBuilder.SplitRates(RatesText, AllowOriginalRate);
         if (!cur.Any(x => Math.Abs(x - r) < 1e-9))
             RatesText = string.Join(", ", cur.Append(r).OrderBy(x => x).Select(RateBuilder.FormatRate));
     }
@@ -1236,6 +1369,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void EnterCompact()
     {
+        IsReviewOpen = false;
         IsCompactActive = true;
         EnterCompactRequested?.Invoke();
     }
@@ -1263,8 +1397,105 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (IsBusy || SelectedMap is null)
             return;
 
-        var (rates, _) = RateBuilder.SplitRates(RatesText, IsLnActive);
-        if (rates.Count == 0 && !(IsMsdEnabled && IncludeBaseMsd))
+        var (rates, _) = RateBuilder.SplitRates(RatesText, AllowOriginalRate);
+        var includeBase = IsMsdEnabled && IncludeBaseMsd;
+        if (rates.Count == 0 && !includeBase)
+            return;
+        if (ReviewBeforeConvert && !IsCompactActive)  // Compact mode hides the main window, so the list would be unseen
+        {
+            OpenReview(SelectedMap, rates, includeBase);
+            return;
+        }
+        await RunCreateRatesAsync(rates, includeBase);
+    }
+
+    private void OpenReview(BeatmapInfo map, List<double> rates, bool includeBase)
+    {
+        double? ov;
+        try { ov = ParseOdOverride(); }
+        catch (Exception ex) { StatusText = ex.Message; return; }
+        var lnTag = LnTransformer.ModeTag(CurrentLnMode, CurrentLnDensity, CurrentLnGap);
+        ReviewItems.Clear();
+        _reviewRemoved.Clear();
+        if (includeBase)
+            ReviewItems.Add(new ReviewItem($"{map.Version} (base, 1.0x)", "1x", map.Bpm.ToString(CultureInfo.InvariantCulture),
+                "renamed with its MSD; chart unchanged", null));
+        foreach (var r in rates)
+            ReviewItems.Add(new ReviewItem(
+                FormatRateName(r, map.Version, map.Bpm, map.Od, ov, lnTag),
+                $"{RateBuilder.FormatRate(r)}x",
+                Math.Round(map.Bpm * r).ToString(CultureInfo.InvariantCulture),
+                "",
+                r));
+        ReviewHeader = $"About to create on {map.ArtistTitle} [{map.Version}]";
+        ReviewChips.Clear();
+        if (rates.Count > 0)
+        {
+            if (IsLnActive)
+                ReviewChips.Add(new ReviewChip($"LN: {SelectedLnModeOption}{(string.IsNullOrEmpty(lnTag) ? "" : $" ({lnTag})")}", true));
+            if (CurrentMirror is { } mirror)
+                ReviewChips.Add(new ReviewChip(IsRandomPerRate ? $"Lanes: {Lanes.SelectedChoice.Label}, different per rate" : mirror.Tag, true));
+            if (rates.Any(r => Math.Abs(r - 1) > 1e-9))
+                ReviewChips.Add(new ReviewChip(PitchEnabled ? "Pitch changed" : "Pitch kept", false));
+            if (ov is { } od)
+                ReviewChips.Add(new ReviewChip($"OD {od.ToString(CultureInfo.InvariantCulture)}", false));
+            else if (ScaleOdEnabled)
+                ReviewChips.Add(new ReviewChip("OD scaled like DT/HT", false));
+            if (FixedHpEnabled)
+                ReviewChips.Add(new ReviewChip($"HP {FixedHpText}", false));
+            ReviewChips.Add(new ReviewChip($"{CurrentBitrate} kbps", false));
+            if (TrimRateAudio)
+                ReviewChips.Add(new ReviewChip("Audio cut after last note", false));
+        }
+        NotifyReviewCounts();
+        ConfirmReviewCommand.NotifyCanExecuteChanged();
+        IsReviewOpen = true;
+    }
+
+    [RelayCommand]
+    private void RemoveReviewItem(ReviewItem item)
+    {
+        var index = ReviewItems.IndexOf(item);
+        if (index < 0) return;
+        ReviewItems.RemoveAt(index);
+        _reviewRemoved.Push((index, item));
+        NotifyReviewCounts();
+        ConfirmReviewCommand.NotifyCanExecuteChanged();
+    }
+
+    [RelayCommand]
+    private void UndoReviewRemove()
+    {
+        if (!_reviewRemoved.TryPop(out var last)) return;
+        ReviewItems.Insert(Math.Min(last.Index, ReviewItems.Count), last.Item);
+        NotifyReviewCounts();
+        ConfirmReviewCommand.NotifyCanExecuteChanged();
+    }
+
+    private void NotifyReviewCounts()
+    {
+        OnPropertyChanged(nameof(CanUndoReviewRemove));
+        OnPropertyChanged(nameof(ReviewSummary));
+        OnPropertyChanged(nameof(ConfirmReviewLabel));
+    }
+
+    [RelayCommand]
+    private void CancelReview() => IsReviewOpen = false;
+
+    [RelayCommand(CanExecute = nameof(CanConfirmReview))]
+    private async Task ConfirmReviewAsync()
+    {
+        var rates = ReviewItems.Where(i => i.Rate is not null).Select(i => i.Rate!.Value).ToList();
+        var includeBase = ReviewItems.Any(i => i.Rate is null);
+        IsReviewOpen = false;
+        await RunCreateRatesAsync(rates, includeBase);
+    }
+
+    private bool CanConfirmReview() => ReviewItems.Count > 0 && !IsBusy;
+
+    private async Task RunCreateRatesAsync(List<double> rates, bool includeBase)
+    {
+        if (IsBusy || SelectedMap is null || rates.Count == 0 && !includeBase)
             return;
 
         double? odOverride;
@@ -1316,8 +1547,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             LnGap: CurrentLnGap,
             TrimAudio: TrimRateAudio,
             MsdVersion: RateMsdVersion,
-            IncludeBaseMsd: IsMsdEnabled && IncludeBaseMsd,
-            BaseMsdFormat: BaseMsdFormat);
+            IncludeBaseMsd: includeBase,
+            BaseMsdFormat: BaseMsdFormat,
+            Mirror: CurrentMirror,
+            MirrorByRate: IsRandomPerRate ? rates.Distinct().ToDictionary(r => r, r => MirrorFor(r)!) : null);
 
         try
         {

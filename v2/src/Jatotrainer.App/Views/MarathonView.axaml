@@ -1,10 +1,22 @@
 <UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:views="using:Jatotrainer.App.Views"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Jatotrainer.App.ViewModels"
              xmlns:models="using:Jatotrainer.Core.Models"
              xmlns:controls="using:Jatotrainer.App.Controls"
              x:Class="Jatotrainer.App.Views.MarathonView"
              x:DataType="vm:MarathonViewModel">
+  <UserControl.Styles>
+    <Style Selector="ContentPresenter.droptarget Border.queuecard">
+      <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+    </Style>
+    <Style Selector="Border.draghandle">
+      <Setter Property="Cursor" Value="SizeNorthSouth" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Width" Value="18" />
+      <Setter Property="Margin" Value="-4,0,4,0" />
+    </Style>
+  </UserControl.Styles>
   <Grid ColumnDefinitions="295,*,360">
 
     <!-- Left: Library Picker -->
@@ -12,11 +24,7 @@
             BorderBrush="{StaticResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="{StaticResource RadiusPanel}" Padding="12">
       <Grid RowDefinitions="Auto,Auto,*,Auto">
         <StackPanel Grid.Row="0" Margin="0,0,0,8" Spacing="6">
-          <Grid ColumnDefinitions="*,Auto">
-            <TextBlock Grid.Column="0" Text="Add songs to marathon" FontSize="14" FontWeight="Bold" VerticalAlignment="Center" />
-            <Button Grid.Column="1" Classes="tab" Content="Match keys" FontSize="11" Padding="8,3"
-                    IsVisible="{Binding HasEntries}" Command="{Binding MatchQueueKeyCountCommand}" />
-          </Grid>
+          <TextBlock Text="Add songs to marathon" FontSize="14" FontWeight="Bold" VerticalAlignment="Center" />
           <Grid ColumnDefinitions="*,Auto">
             <TextBox Grid.Column="0" Margin="0,0,6,0" Watermark="Search maps…" Text="{Binding LibrarySearchText}" />
             <ComboBox Grid.Column="1" Width="112" ItemsSource="{Binding KeyFilters}" SelectedItem="{Binding SelectedKeyFilter}" />
@@ -125,24 +133,53 @@
       <Border Grid.Row="1" Background="{StaticResource BgPanelBrush}"
               BorderBrush="{StaticResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="{StaticResource RadiusPanel}" Padding="12">
         <Grid RowDefinitions="Auto,Auto,Auto,*">
-          <Grid Grid.Row="0" Margin="0,0,0,6" ColumnDefinitions="*,Auto,Auto">
-            <TextBlock Grid.Column="0" Text="Song sequence" FontSize="13.5" FontWeight="Bold" VerticalAlignment="Center" />
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" Margin="0,0,8,0" IsVisible="{Binding HasEntries}">
-              <TextBlock Text="Break for all (s)" FontSize="11" Foreground="#94a3b8" VerticalAlignment="Center" />
-              <TextBox Classes="cardfield" Text="{Binding BreakAllText}" Width="56" Watermark="0">
+          <Grid Grid.Row="0" Margin="0,0,0,6" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
+            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+              <TextBlock Text="Song sequence" FontSize="13.5" FontWeight="Bold" VerticalAlignment="Center" />
+              <TextBlock Text="Drag ≡ or Ctrl+↑/↓ to reorder" FontSize="11" Foreground="#94a3b8" VerticalAlignment="Center"
+                         IsVisible="{Binding HasEntries}" />
+            </StackPanel>
+            <Button Grid.Column="1" Classes="subtle" Content="Clear" Command="{Binding ClearQueueCommand}"
+                    IsVisible="{Binding HasEntries}" Padding="10,4" />
+            <!-- All songs at once: an empty box leaves that field alone. Enter in either box applies. -->
+            <WrapPanel Grid.Row="1" Grid.ColumnSpan="2" x:Name="MarathonBulkBar" Margin="0,8,0,0" IsVisible="{Binding HasEntries}">
+              <TextBlock Text="All songs:" FontSize="11.5" Foreground="#94a3b8" VerticalAlignment="Center" Margin="0,0,8,4" />
+              <TextBlock Text="Rate" FontSize="11.5" Foreground="#cbd5e1" VerticalAlignment="Center" Margin="0,0,6,4" />
+              <TextBox Classes="cardfield" Text="{Binding BulkRateText}" Width="56" Watermark="1" Margin="0,0,10,4">
                 <TextBox.KeyBindings>
-                  <KeyBinding Gesture="Enter" Command="{Binding ApplyBreakToAllCommand}" />
+                  <KeyBinding Gesture="Enter" Command="{Binding ApplyToAllCommand}" />
                 </TextBox.KeyBindings>
               </TextBox>
-              <Button Classes="subtle" Content="Set all" Command="{Binding ApplyBreakToAllCommand}" Padding="10,4" />
-            </StackPanel>
-            <Button Grid.Column="2" Classes="subtle" Content="Clear" Command="{Binding ClearQueueCommand}"
-                    IsVisible="{Binding HasEntries}" Padding="10,4" />
+              <TextBlock Text="Break (s)" FontSize="11.5" Foreground="#cbd5e1" VerticalAlignment="Center" Margin="0,0,6,4" />
+              <TextBox Classes="cardfield" Text="{Binding BreakAllText}" Width="56" Watermark="0" Margin="0,0,6,4">
+                <TextBox.KeyBindings>
+                  <KeyBinding Gesture="Enter" Command="{Binding ApplyToAllCommand}" />
+                </TextBox.KeyBindings>
+              </TextBox>
+              <Button Classes="subtle" Content="Set all" Command="{Binding ApplyToAllCommand}" Padding="10,4" Margin="0,0,12,4" />
+              <Button Classes="subtle" Content="{Binding PitchAllLabel}" Command="{Binding TogglePitchAllCommand}" Padding="10,4" Margin="0,0,12,4" />
+              <TextBlock Text="Lanes" FontSize="11.5" Foreground="#cbd5e1" VerticalAlignment="Center" Margin="0,0,6,4" />
+            <ComboBox x:Name="BulkLanesBox" Width="150" Margin="0,0,6,4" ItemsSource="{Binding BulkLaneOptions}" SelectedItem="{Binding SelectedBulkLane}"
+                      ToolTip.Tip="Built-ins are worked out for each chart's key count; a saved or typed order only goes on charts it fits" />
+            <TextBox Classes="cardfield" Text="{Binding BulkLanesText}" Width="110" Watermark="e.g. 2143" Margin="0,0,6,4"
+                     IsVisible="{Binding IsBulkLaneCustom}" />
+            <Button Classes="subtle" Content="Set lanes" Command="{Binding ApplyLanesToAllCommand}" Padding="10,4" Margin="0,0,0,4" />
+            </WrapPanel>
           </Grid>
 
-          <TextBlock Grid.Row="1" Margin="0,0,0,6" Text="{Binding KeyMismatchWarning}"
-                     Foreground="#f87171" FontSize="11.5" FontWeight="SemiBold"
-                     IsVisible="{Binding KeyMismatchWarning, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <!-- The warning carries its own fixes, instead of a button in the library column. -->
+          <Border Grid.Row="1" x:Name="KeyMismatchBar" Margin="0,0,0,8" Background="#2a1215" BorderBrush="#7f1d1d" BorderThickness="1"
+                  CornerRadius="{StaticResource RadiusCard}" Padding="10,7" IsVisible="{Binding HasKeyMismatch}">
+            <StackPanel Spacing="6">
+              <TextBlock Text="{Binding KeyMismatchWarning}" Foreground="#fca5a5" FontSize="11.5" FontWeight="SemiBold" TextWrapping="Wrap" />
+              <WrapPanel>
+                <Button Classes="subtle" Content="{Binding RemoveMismatchedLabel}" Command="{Binding RemoveMismatchedCommand}"
+                        Padding="10,4" FontSize="11.5" Margin="0,0,6,0" />
+                <Button Classes="subtle" Content="{Binding MatchKeysLabel}" Command="{Binding MatchQueueKeyCountCommand}"
+                        Padding="10,4" FontSize="11.5" />
+              </WrapPanel>
+            </StackPanel>
+          </Border>
 
           <Border Grid.Row="2" Margin="0,0,0,8" Background="#1c1917" BorderBrush="#92400e" BorderThickness="1"
                   CornerRadius="{StaticResource RadiusCard}" Padding="10,7" IsVisible="{Binding HasPendingDraft}">
@@ -167,13 +204,21 @@
             </Border>
 
             <ScrollViewer IsVisible="{Binding HasEntries}">
-              <ItemsControl ItemsSource="{Binding Entries}">
+              <ItemsControl x:Name="MarathonQueue" ItemsSource="{Binding Entries}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:MarathonEntryItem">
                     <Border Margin="0,0,0,7" Classes="queuecard" Classes.selected="{Binding IsSelected}" Padding="9,7">
+                      <Border.KeyBindings>
+                        <KeyBinding Gesture="Ctrl+Up" Command="{Binding MoveUpCommand}" />
+                        <KeyBinding Gesture="Ctrl+Down" Command="{Binding MoveDownCommand}" />
+                      </Border.KeyBindings>
                       <StackPanel Spacing="5">
-                        <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto">
-                          <Button Grid.Column="0" Classes="tab" Command="{Binding SelectCommand}"
+                        <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto">
+                          <Border Grid.Column="0" Classes="draghandle" ToolTip.Tip="Drag to reorder">
+                            <Path Width="10" Height="10" Stretch="None" Stroke="#64748b" StrokeThickness="1.6" StrokeLineCap="Round"
+                                  HorizontalAlignment="Center" VerticalAlignment="Center" Data="M1,1 H9 M1,5 H9 M1,9 H9" />
+                          </Border>
+                          <Button Grid.Column="1" Classes="tab" Command="{Binding SelectCommand}"
                                   HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="2,0">
                             <StackPanel>
                               <!-- Number as a fixed-width badge so titles line up (song 1 or song 12) and names starting with
@@ -190,13 +235,13 @@
                               <TextBlock Text="{Binding MetaLine}" FontSize="10.5" Foreground="#94a3b8" TextTrimming="CharacterEllipsis" />
                             </StackPanel>
                           </Button>
-                          <Button Grid.Column="1" Classes="subtle" Content="Preview" Padding="10,2" Margin="4,0,4,0" FontSize="11.5"
+                          <Button Grid.Column="2" Classes="subtle" Content="Preview" Padding="10,2" Margin="4,0,4,0" FontSize="11.5"
                                   ToolTip.Tip="Play this chart at this card's rate and pitch"
                                   Command="{Binding $parent[ItemsControl].((vm:MarathonViewModel)DataContext).PreviewEntryCommand}"
                                   CommandParameter="{Binding}" />
-                          <Button Grid.Column="2" Classes="subtle" Content="↑" Command="{Binding MoveUpCommand}" Padding="8,2" Margin="0,0,4,0" />
-                          <Button Grid.Column="3" Classes="subtle" Content="↓" Command="{Binding MoveDownCommand}" Padding="8,2" Margin="0,0,4,0" />
-                          <Button Grid.Column="4" Classes="subtle" Content="✕" Command="{Binding RemoveCommand}" Padding="8,2" />
+                          <Button Grid.Column="3" Classes="subtle" Content="↑" Command="{Binding MoveUpCommand}" Padding="8,2" Margin="0,0,4,0" />
+                          <Button Grid.Column="4" Classes="subtle" Content="↓" Command="{Binding MoveDownCommand}" Padding="8,2" Margin="0,0,4,0" />
+                          <Button Grid.Column="5" Classes="subtle" Content="✕" Command="{Binding RemoveCommand}" Padding="8,2" />
                         </Grid>
 
                         <Grid ColumnDefinitions="64,74,72,80,Auto">
@@ -223,7 +268,20 @@
                               <x:String>4</x:String>
                             </ComboBox>
                           </StackPanel>
-                          <CheckBox Grid.Column="4" Classes="cardfield" Content="Change pitch" IsChecked="{Binding Pitch}" />
+                          <StackPanel Grid.Column="4" VerticalAlignment="Center">
+                            <CheckBox Classes="cardfield" Content="Change pitch" IsChecked="{Binding Pitch}" />
+                            <Button Classes="subtle" x:Name="CardLanesButton" Content="{Binding Lanes.Summary}" Padding="10,3" Margin="0,4,0,0"
+                                  ToolTip.Tip="Move this chart's lanes: mirror, a built-in order, a saved one or your own">
+                            <Button.Flyout>
+                              <Flyout Placement="BottomEdgeAlignedRight">
+                                <StackPanel Width="360" Spacing="6">
+                                  <TextBlock Text="{Binding MetaLine}" FontSize="11" Foreground="#94a3b8" TextWrapping="Wrap" />
+                                  <views:LanesEditor DataContext="{Binding Lanes}" />
+                                </StackPanel>
+                              </Flyout>
+                            </Button.Flyout>
+                          </Button>
+                          </StackPanel>
                         </Grid>
                       </StackPanel>
                     </Border>
@@ -302,29 +360,35 @@
                 <TextBlock Text="1920×1080 JPEG collage · SV normalized" FontSize="10.5" Foreground="#94a3b8" />
               </StackPanel>
             </Border>
-
-            <TextBlock Text="{Binding StatusText}" Foreground="#94a3b8" FontSize="11.5" TextWrapping="Wrap" />
           </StackPanel>
         </ScrollViewer>
 
         <StackPanel Grid.Row="1" Spacing="8" Margin="0,6,0,0">
-          <Grid ColumnDefinitions="*,Auto">
-            <Button Classes="primary" Height="42" HorizontalAlignment="Stretch"
-                    HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+          <!-- When the set already has this difficulty (checked as you type), Overwrite replaces Build: one click,
+               known before building, instead of a failed build first. -->
+          <StackPanel Spacing="6">
+            <Button x:Name="BuildMarathonButton" Classes="primary" Height="42" HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Center" VerticalContentAlignment="Center" IsVisible="{Binding CanBuildNew}"
                     Content="{Binding BuildButtonLabel}" Command="{Binding BuildMarathonCommand}" />
-            <!-- Appears only after a build found this difficulty already in the set. -->
-            <Button Grid.Column="1" Margin="8,0,0,0" Height="42" Padding="18,0" Content="Overwrite"
+            <TextBlock IsVisible="{Binding CanOverwrite}" FontSize="11.5" Foreground="#fca5a5" TextWrapping="Wrap"
+                       Text="This marathon already has this difficulty. Overwrite it, or change the difficulty name to add a new one." />
+            <Button x:Name="OverwriteMarathonButton" Height="42" HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                    Content="{Binding OverwriteButtonLabel}"
                     Background="#dc2626" BorderBrush="#f87171" BorderThickness="1" Foreground="White" FontWeight="Bold"
                     CornerRadius="{StaticResource RadiusPill}" IsVisible="{Binding CanOverwrite}"
                     Command="{Binding OverwriteMarathonCommand}"
                     ToolTip.Tip="Replace this difficulty (and its own audio and collage); other difficulties in the set stay" />
-          </Grid>
+          </StackPanel>
 
           <Border Background="{StaticResource BgMainBrush}" BorderBrush="#222c42" BorderThickness="1"
                   CornerRadius="{StaticResource RadiusCard}" Padding="10,7">
             <StackPanel Spacing="4">
               <TextBlock Text="{Binding ProgressLabel}" Foreground="#94a3b8" FontSize="11.5" TextTrimming="CharacterEllipsis" />
               <ProgressBar Minimum="0" Maximum="1" Value="{Binding ProgressValue}" Height="7" IsVisible="{Binding IsBusy}" />
+              <TextBlock Text="{Binding StatusText}" Foreground="#94a3b8" FontSize="11.5" TextWrapping="Wrap"
+                         MaxLines="3" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding StatusText}"
+                         IsVisible="{Binding StatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
             </StackPanel>
           </Border>
 

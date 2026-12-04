@@ -252,7 +252,7 @@ public static partial class RateBuilder
         return string.IsNullOrWhiteSpace(result) ? DefaultFormat : result;
     }
 
-    public static string FormatVersion(string fmt, string origVer, double rate, double origBpm, string od, string ln = "", double? msd = null)
+    public static string FormatVersion(string fmt, string origVer, double rate, double origBpm, string od, string ln = "", double? msd = null, string mirror = "")
     {
         // Validate only known placeholders are used (and cleanly replace them).
         var rateStr = FormatRate(rate);
@@ -285,6 +285,7 @@ public static partial class RateBuilder
                     "od" => od,
                     "pct" => pct,
                     "ln" => ln,
+                    "mirror" => mirror,
                     "msd" => msd?.ToString("F2", CultureInfo.InvariantCulture) ?? "…",
                     _ => throw new FormatException($"Unknown placeholder '{{{key}}}'")
                 });
@@ -309,6 +310,8 @@ public static partial class RateBuilder
         var result = sb.ToString();
         if (!string.IsNullOrEmpty(ln) && !fmt.Contains("{ln", StringComparison.Ordinal))
             result = $"{result} [{ln}]";
+        if (!string.IsNullOrEmpty(mirror) && !fmt.Contains("{mirror", StringComparison.Ordinal))
+            result = $"{result} [{mirror}]";
         return result;
     }
 
@@ -323,10 +326,11 @@ public static partial class RateBuilder
         LnMode lnMode = LnMode.Off,
         LnDensity lnDensity = LnDensity.Head,
         LnGap lnGap = LnGap.Beat1_4,
-        string msdVersion = MsdCalculator.DefaultVersion)
+        string msdVersion = MsdCalculator.DefaultVersion,
+        MirrorRange? mirror = null)
     {
         var lnActive = lnMode != LnMode.Off;
-        ValidateRate(rate, allowOriginal: lnActive);
+        ValidateRate(rate, allowOriginal: lnActive || mirror is not null);
         var isOriginalRate = Math.Abs(rate - 1.0) < 1e-9;
 
         var doc = sourceDoc.Clone();
@@ -362,7 +366,8 @@ public static partial class RateBuilder
         }
 
         var lnTag = LnTransformer.ModeTag(lnMode, lnDensity, lnGap);
-        var newVer = FormatVersion(fmt, origVer, rate, origBpm, OsuFile.GetKv(diff, "OverallDifficulty") ?? "?", lnTag);
+        var mirrorTag = mirror?.Tag ?? "";
+        var newVer = FormatVersion(fmt, origVer, rate, origBpm, OsuFile.GetKv(diff, "OverallDifficulty") ?? "?", lnTag, mirror: mirrorTag);
 
         OsuFile.SetKv(gen, "AudioFilename", newAudio);
         if (!isOriginalRate)
@@ -411,6 +416,12 @@ public static partial class RateBuilder
             }
             else if (section.Name == "HitObjects")
             {
+                if (mirror is not null)  // before LN and rate scaling: its section times are on the original map
+                {
+                    var mirrored = MapMirror.MirrorObjects(section.Lines, (int)Math.Round(keys), mirror.StartMs, mirror.EndMs, mirror.Order);
+                    section.Lines.Clear();
+                    section.Lines.AddRange(mirrored);
+                }
                 if (lnActive)
                 {
                     var transformed = LnTransformer.TransformHitObjects(
@@ -430,12 +441,12 @@ public static partial class RateBuilder
         if (UsesMsd(fmt))
         {
             var msd = OsuMsd.Calculate(doc, msdVersion);
-            newVer = FormatVersion(fmt, origVer, rate, origBpm, OsuFile.GetKv(diff, "OverallDifficulty") ?? "?", lnTag, msd);
+            newVer = FormatVersion(fmt, origVer, rate, origBpm, OsuFile.GetKv(diff, "OverallDifficulty") ?? "?", lnTag, msd, mirrorTag);
             if (newVer.IndexOfAny(new[] { '\r', '\n' }) >= 0) throw new FormatException("Difficulty names must fit on one line.");
             OsuFile.SetKv(meta, "Version", newVer);
             // Preserve a clean display name when using this difficulty as a later source.
             OsuMsd.RecordName(doc, origVer + $" ({FormatRate(rate)}x)" +
-                (string.IsNullOrEmpty(lnTag) ? "" : $" [{lnTag}]"), newVer);
+                (string.IsNullOrEmpty(lnTag) ? "" : $" [{lnTag}]") + (mirrorTag.Length == 0 ? "" : $" [{mirrorTag}]"), newVer);
         }
         return (doc.Serialize(), newVer, audio, newAudio);
     }

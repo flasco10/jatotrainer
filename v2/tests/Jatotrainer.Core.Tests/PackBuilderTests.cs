@@ -157,6 +157,25 @@ public sealed class PackBuilderTests : IDisposable
     }
 
     [Fact]
+    public async Task BuildPackAsync_MirrorFlipsColumnsAndTagsTheDiffname()
+    {
+        var (map, _) = CreateSampleMap("mirror", "Gamma", "Composer C");
+        var result = await PackBuilder.BuildPackAsync(new PackBuildRequest
+        {
+            SongsDir = _songsDir,
+            PackName = "Mirror Pack",
+            Creator = "Organizer",
+            AudioQuality = "Original",
+            Charts = [new PackChartEntry { OsuPath = map, Rates = [1.0], Diffname = "Gamma", Mirror = true }]
+        });
+
+        var parsed = OsuFile.Parse(Directory.GetFiles(result.DestinationFolder, "*.osu").Single());
+        Assert.Equal("Gamma [Mirror]", OsuFile.GetKv(parsed.GetSection("Metadata"), "Version"));
+        Assert.StartsWith("448,192,1000,", parsed.GetSection("HitObjects").Single());
+        Assert.StartsWith("64,192,1000,", OsuFile.Parse(map).GetSection("HitObjects").Single());  // source untouched
+    }
+
+    [Fact]
     public async Task BuildPackAsync_RejectsOsbVideoAndCustomHitsounds()
     {
         var (mapOsb, dirOsb) = CreateSampleMap("osbmap", "OsbSong", "Art");

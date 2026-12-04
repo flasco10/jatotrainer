@@ -1,9 +1,21 @@
 <UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:views="using:Jatotrainer.App.Views"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Jatotrainer.App.ViewModels"
              xmlns:models="using:Jatotrainer.Core.Models"
              x:Class="Jatotrainer.App.Views.PackView"
              x:DataType="vm:PackViewModel">
+  <UserControl.Styles>
+    <Style Selector="ContentPresenter.droptarget Border.queuecard">
+      <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+    </Style>
+    <Style Selector="Border.draghandle">
+      <Setter Property="Cursor" Value="SizeNorthSouth" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Width" Value="18" />
+      <Setter Property="Margin" Value="-4,0,4,0" />
+    </Style>
+  </UserControl.Styles>
   <Grid ColumnDefinitions="300,*,350">
 
     <!-- Left: Library Picker -->
@@ -82,13 +94,32 @@
     <Border Grid.Column="1" Margin="0,0,10,0" Background="{StaticResource BgPanelBrush}"
             BorderBrush="{StaticResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="{StaticResource RadiusPanel}" Padding="14">
       <Grid RowDefinitions="Auto,Auto,*">
-        <Grid Grid.Row="0" Margin="0,0,0,8" ColumnDefinitions="*,Auto">
+        <Grid Grid.Row="0" Margin="0,0,0,8" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
           <StackPanel Grid.Column="0" Spacing="2">
             <TextBlock Text="Pack chart queue" FontSize="15" FontWeight="Bold" />
-            <TextBlock Text="Rates: 1 = original. Separate several with commas (1, 1.1, 1.2)." FontSize="11.5" Foreground="#94a3b8" />
+            <TextBlock Text="Rates: 1 = original. Separate several with commas (1, 1.1, 1.2). Drag ≡ or Ctrl+↑/↓ to reorder."
+                       FontSize="11.5" Foreground="#94a3b8" TextWrapping="Wrap" />
           </StackPanel>
           <Button Grid.Column="1" Classes="subtle" Content="Clear" Command="{Binding ClearQueueCommand}"
-                  IsVisible="{Binding HasEntries}" Padding="12,5" />
+                  IsVisible="{Binding HasEntries}" Padding="12,5" VerticalAlignment="Top" />
+          <!-- All charts at once, instead of typing into every card. -->
+          <WrapPanel Grid.Row="1" Grid.ColumnSpan="2" x:Name="PackBulkBar" Margin="0,8,0,0" IsVisible="{Binding HasEntries}">
+            <TextBlock Text="All charts:" FontSize="11.5" Foreground="#94a3b8" VerticalAlignment="Center" Margin="0,0,8,4" />
+            <TextBlock Text="Rates" FontSize="11.5" Foreground="#cbd5e1" VerticalAlignment="Center" Margin="0,0,6,4" />
+            <TextBox Classes="cardfield" Text="{Binding BulkRatesText}" Width="120" Watermark="1, 1.1, 1.2" Margin="0,0,6,4">
+              <TextBox.KeyBindings>
+                <KeyBinding Gesture="Enter" Command="{Binding ApplyRatesToAllCommand}" />
+              </TextBox.KeyBindings>
+            </TextBox>
+            <Button Classes="subtle" Content="Set all" Command="{Binding ApplyRatesToAllCommand}" Padding="10,4" Margin="0,0,12,4" />
+            <Button Classes="subtle" Content="{Binding PitchAllLabel}" Command="{Binding TogglePitchAllCommand}" Padding="10,4" Margin="0,0,12,4" />
+            <TextBlock Text="Lanes" FontSize="11.5" Foreground="#cbd5e1" VerticalAlignment="Center" Margin="0,0,6,4" />
+            <ComboBox x:Name="BulkLanesBox" Width="150" Margin="0,0,6,4" ItemsSource="{Binding BulkLaneOptions}" SelectedItem="{Binding SelectedBulkLane}"
+                      ToolTip.Tip="Built-ins are worked out for each chart's key count; a saved or typed order only goes on charts it fits" />
+            <TextBox Classes="cardfield" Text="{Binding BulkLanesText}" Width="110" Watermark="e.g. 2143" Margin="0,0,6,4"
+                     IsVisible="{Binding IsBulkLaneCustom}" />
+            <Button Classes="subtle" Content="Set lanes" Command="{Binding ApplyLanesToAllCommand}" Padding="10,4" Margin="0,0,0,4" />
+          </WrapPanel>
         </Grid>
 
         <!-- Saved Draft Banner -->
@@ -121,20 +152,28 @@
           </Border>
 
           <ScrollViewer IsVisible="{Binding HasEntries}">
-            <ItemsControl ItemsSource="{Binding Entries}">
+            <ItemsControl x:Name="PackQueue" ItemsSource="{Binding Entries}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:PackEntryItem">
                   <Border Margin="0,0,0,8" Classes="queuecard">
+                    <Border.KeyBindings>
+                      <KeyBinding Gesture="Ctrl+Up" Command="{Binding MoveUpCommand}" />
+                      <KeyBinding Gesture="Ctrl+Down" Command="{Binding MoveDownCommand}" />
+                    </Border.KeyBindings>
                     <StackPanel Spacing="6">
                       <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto">
                         <StackPanel Grid.Column="0" Margin="0,0,8,0">
-                          <Grid ColumnDefinitions="Auto,*">
-                            <Border Grid.Column="0" MinWidth="22" Height="18" Margin="0,0,7,0" Padding="5,0"
+                          <Grid ColumnDefinitions="Auto,Auto,*">
+                            <Border Grid.Column="0" Classes="draghandle" ToolTip.Tip="Drag to reorder">
+                              <Path Width="10" Height="10" Stretch="None" Stroke="#64748b" StrokeThickness="1.6" StrokeLineCap="Round"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center" Data="M1,1 H9 M1,5 H9 M1,9 H9" />
+                            </Border>
+                            <Border Grid.Column="1" MinWidth="22" Height="18" Margin="0,0,7,0" Padding="5,0"
                                     CornerRadius="{StaticResource RadiusPill}" Background="#24324d" VerticalAlignment="Center">
                               <TextBlock Text="{Binding Index}" FontSize="10.5" FontWeight="SemiBold" Foreground="#cbd5e1"
                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
                             </Border>
-                            <TextBlock Grid.Column="1" Text="{Binding TitleLine}" FontWeight="SemiBold" FontSize="12.5"
+                            <TextBlock Grid.Column="2" Text="{Binding TitleLine}" FontWeight="SemiBold" FontSize="12.5"
                                        TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                           </Grid>
                           <TextBlock Text="{Binding MetaLine}" FontSize="11" Foreground="#94a3b8" TextTrimming="CharacterEllipsis" />
@@ -161,7 +200,20 @@
                           <TextBlock Text="Artist" FontSize="10.5" Foreground="#94a3b8" />
                           <TextBox Classes="cardfield" Text="{Binding ArtistOverride}" />
                         </StackPanel>
-                        <CheckBox Grid.Column="3" Classes="cardfield" Content="Change pitch" IsChecked="{Binding Pitch}" />
+                        <StackPanel Grid.Column="3" VerticalAlignment="Center">
+                          <CheckBox Classes="cardfield" Content="Change pitch" IsChecked="{Binding Pitch}" />
+                          <Button Classes="subtle" x:Name="CardLanesButton" Content="{Binding Lanes.Summary}" Padding="10,3" Margin="0,4,0,0"
+                                  ToolTip.Tip="Move this chart's lanes: mirror, a built-in order, a saved one or your own">
+                            <Button.Flyout>
+                              <Flyout Placement="BottomEdgeAlignedRight">
+                                <StackPanel Width="360" Spacing="6">
+                                  <TextBlock Text="{Binding MetaLine}" FontSize="11" Foreground="#94a3b8" TextWrapping="Wrap" />
+                                  <views:LanesEditor DataContext="{Binding Lanes}" />
+                                </StackPanel>
+                              </Flyout>
+                            </Button.Flyout>
+                          </Button>
+                        </StackPanel>
                       </Grid>
                     </StackPanel>
                   </Border>
@@ -222,8 +274,6 @@
                 <TextBlock Text="Clean 3-file osu! export · shared backgrounds deduplicated" FontSize="10.5" Foreground="#94a3b8" TextWrapping="Wrap" />
               </StackPanel>
             </Border>
-
-            <TextBlock Text="{Binding StatusText}" Foreground="#94a3b8" FontSize="11.5" TextWrapping="Wrap" />
           </StackPanel>
         </ScrollViewer>
 
@@ -237,6 +287,9 @@
             <StackPanel Spacing="4">
               <TextBlock Text="{Binding ProgressLabel}" Foreground="#94a3b8" FontSize="11.5" TextTrimming="CharacterEllipsis" />
               <ProgressBar Minimum="0" Maximum="1" Value="{Binding ProgressValue}" Height="7" IsVisible="{Binding IsBusy}" />
+              <TextBlock Text="{Binding StatusText}" Foreground="#94a3b8" FontSize="11.5" TextWrapping="Wrap"
+                         MaxLines="3" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding StatusText}"
+                         IsVisible="{Binding StatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
             </StackPanel>
           </Border>
 

@@ -172,8 +172,6 @@
             <CheckBox Content="Allow gameplay approximations (mines / rolls / lifts / hitsounds)"
                       IsChecked="{Binding Approximate}" FontSize="12" />
 
-            <TextBlock Text="{Binding StatusText}" Foreground="#94a3b8" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0" />
-
             <StackPanel Spacing="3" IsVisible="{Binding LogText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
               <TextBlock Text="Conversion warnings &amp; errors" FontSize="11.5" Foreground="#94a3b8" />
               <TextBox IsReadOnly="True" AcceptsReturn="True" Height="150" TextWrapping="Wrap"
@@ -227,6 +225,9 @@
             <StackPanel Spacing="4">
               <TextBlock Text="{Binding ProgressLabel}" Foreground="#94a3b8" FontSize="11.5" TextTrimming="CharacterEllipsis" />
               <ProgressBar Minimum="0" Maximum="1" Value="{Binding ProgressValue}" Height="7" IsVisible="{Binding IsBusy}" />
+              <TextBlock Text="{Binding StatusText}" Foreground="#94a3b8" FontSize="11.5" TextWrapping="Wrap"
+                         MaxLines="3" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding StatusText}"
+                         IsVisible="{Binding StatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
             </StackPanel>
           </Border>
 

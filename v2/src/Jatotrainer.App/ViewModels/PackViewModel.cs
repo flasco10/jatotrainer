@@ -22,9 +22,12 @@ public sealed partial class PackEntryItem : ObservableObject
         Action<PackEntryItem> moveUp,
         Action<PackEntryItem> moveDown,
         Action<PackEntryItem> remove,
-        Action onChanged)
+        Action onChanged,
+        LaneOrderStore? laneStore = null)
     {
         Info = info;
+        Lanes = new LanesViewModel(laneStore ?? new LaneOrderStore(), info.Keys, LaneOrder.SpecialColumn(info.Path));
+        Lanes.Changed += onChanged;
         _moveUp = moveUp;
         _moveDown = moveDown;
         _remove = remove;
@@ -34,6 +37,9 @@ public sealed partial class PackEntryItem : ObservableObject
     }
 
     public BeatmapInfo Info { get; }
+
+    /// <summary>This card's lane order (Off, a built-in, a saved order or a typed one).</summary>
+    public LanesViewModel Lanes { get; }
 
     [ObservableProperty] private int _index;
     [ObservableProperty] private string _ratesText = "1";
@@ -56,7 +62,7 @@ public sealed partial class PackEntryItem : ObservableObject
 
 public sealed partial class PackViewModel : ObservableObject
 {
-    private readonly string _draftPath = DraftStore.DraftPath(ConfigStore.ConfigPath, "pack");
+    private readonly string _draftPath;
     private IReadOnlyList<BeatmapInfo> _allMaps = Array.Empty<BeatmapInfo>();
     private string? _songsDir;
     private string? _ffmpegPath;
@@ -83,6 +89,7 @@ public sealed partial class PackViewModel : ObservableObject
     [ObservableProperty] private bool _includeArtistInDiffname = true;
     [ObservableProperty] private bool _backgrounds8Bit;
     [ObservableProperty] private bool _defaultPitch = true;
+    [ObservableProperty] private string _bulkRatesText = "";
 
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private double _progressValue;
@@ -99,6 +106,8 @@ public sealed partial class PackViewModel : ObservableObject
     public bool HasGlobalSelectedMap => GlobalSelectedMap is not null;
     public bool HasEntries => Entries.Count > 0;
     public bool IsQueueEmpty => Entries.Count == 0;
+    // One click flips every card: on for all unless all are already on.
+    public string PitchAllLabel => Entries.Count > 0 && Entries.All(e => e.Pitch) ? "Pitch off for all" : "Pitch on for all";
     public int TotalDifficulties
     {
         get
@@ -125,14 +134,52 @@ public sealed partial class PackViewModel : ObservableObject
 
     public Action? OnBuildCompleted { get; set; }
     /// <summary>Set by the main view model: preview a chart at the given rates and pitch.</summary>
-    public Action<BeatmapInfo, List<double>, bool>? PreviewRequested { get; set; }
+    public Action<BeatmapInfo, List<double>, bool, MirrorRange?>? PreviewRequested { get; set; }
 
     [RelayCommand]
     private void PreviewEntry(PackEntryItem item)
-        => PreviewRequested?.Invoke(item.Info, RateBuilder.SplitRates(item.RatesText, allowOriginal: true).Rates, item.Pitch);
+        => PreviewRequested?.Invoke(item.Info, RateBuilder.SplitRates(item.RatesText, allowOriginal: true).Rates, item.Pitch,
+            item.Lanes.Order is { } order ? new MirrorRange(Order: order) : null);
 
-    public PackViewModel()
+    private LaneOrderStore _laneStore = new();
+    /// <summary>The saved lane orders (set by the main view model, shared with the Rates tab).</summary>
+    public LaneOrderStore LaneStore
     {
+        get => _laneStore;
+        set
+        {
+            _laneStore.Changed -= OnLaneStoreChanged;
+            _laneStore = value;
+            _laneStore.Changed += OnLaneStoreChanged;
+            OnLaneStoreChanged();
+        }
+    }
+    public IReadOnlyList<string> BulkLaneOptions => LaneBulk.Options(LaneStore);
+    [ObservableProperty] private string _selectedBulkLane = LaneBulk.Off;
+    [ObservableProperty] private string _bulkLanesText = "";
+    public bool IsBulkLaneCustom => SelectedBulkLane == LaneBulk.Custom;
+    partial void OnSelectedBulkLaneChanged(string value) => OnPropertyChanged(nameof(IsBulkLaneCustom));
+
+    private void OnLaneStoreChanged()
+    {
+        var keep = SelectedBulkLane;
+        OnPropertyChanged(nameof(BulkLaneOptions));
+        SelectedBulkLane = BulkLaneOptions.Contains(keep) ? keep : LaneBulk.Off;
+    }
+
+    [RelayCommand]
+    private void ApplyLanesToAll()
+        => StatusText = LaneBulk.Apply(Entries.Select(e => e.Lanes).ToList(), SelectedBulkLane, BulkLanesText, LaneStore);
+
+    /// <summary>A card whose typed lane order doesn't fit its chart (wrong key count or a typo) blocks the build.</summary>
+    private string? LanesProblem()
+        => Entries.FirstOrDefault(e => !e.Lanes.IsValid) is { } bad
+            ? $"Fix the lanes on {bad.Info.Title} [{bad.Info.Version}]: {bad.Lanes.Error}"
+            : null;
+
+    public PackViewModel(string? draftPath = null)
+    {
+        _draftPath = draftPath ?? DraftStore.DraftPath(ConfigStore.ConfigPath, "pack");
         Entries.CollectionChanged += (_, _) =>
         {
             RenumberEntries();
@@ -231,6 +278,7 @@ public sealed partial class PackViewModel : ObservableObject
         OnPropertyChanged(nameof(IsQueueEmpty));
         OnPropertyChanged(nameof(TotalDifficulties));
         OnPropertyChanged(nameof(SummaryLine));
+        OnPropertyChanged(nameof(PitchAllLabel));
         if (!IsBusy)
             ProgressLabel = Entries.Count == 0 ? "Add charts on the left to build a pack" : $"Ready · {SummaryLine}";
     }
@@ -257,7 +305,7 @@ public sealed partial class PackViewModel : ObservableObject
 
     public void AddMap(BeatmapInfo map)
     {
-        var item = new PackEntryItem(map, MoveUp, MoveDown, RemoveItem, OnEntryEdited)
+        var item = new PackEntryItem(map, MoveUp, MoveDown, RemoveItem, OnEntryEdited, LaneStore)
         {
             Pitch = DefaultPitch
         };
@@ -288,15 +336,56 @@ public sealed partial class PackViewModel : ObservableObject
         }
     }
 
+    /// <summary>A queue card dragged to another position (the rest shift along).</summary>
+    public void MoveEntry(int from, int to)
+    {
+        if (from == to || from < 0 || to < 0 || from >= Entries.Count || to >= Entries.Count)
+            return;
+        Entries.Move(from, to);
+        SaveDraftNow();
+    }
+
+    // Same rates for every chart instead of typing them into each card.
+    [RelayCommand]
+    private void ApplyRatesToAll()
+    {
+        var text = (BulkRatesText ?? "").Trim();
+        try
+        {
+            if (PackBuilder.ParsePackRates(text).Count == 0)
+                throw new ArgumentException("Type the rates first, e.g. 1, 1.1, 1.2.");
+        }
+        catch (ArgumentException ex)
+        {
+            StatusText = ex.Message;
+            return;
+        }
+        foreach (var e in Entries)
+            e.RatesText = text;
+        StatusText = $"Set rates {text} on all {Entries.Count} charts.";
+    }
+
+    [RelayCommand]
+    private void TogglePitchAll()
+    {
+        var on = !Entries.All(e => e.Pitch);
+        foreach (var e in Entries)
+            e.Pitch = on;
+    }
+
     private void RemoveItem(PackEntryItem item)
     {
         if (Entries.Remove(item))
+        {
+            item.Lanes.Detach();
             SaveDraftNow();
+        }
     }
 
     [RelayCommand]
     private void ClearQueue()
     {
+        foreach (var e in Entries) e.Lanes.Detach();
         Entries.Clear();
         DraftStore.ClearDraft(_draftPath);
         StatusText = "Cleared pack queue.";
@@ -341,13 +430,15 @@ public sealed partial class PackViewModel : ObservableObject
                     if (info is null)
                         continue;
                 }
-                var item = new PackEntryItem(info, MoveUp, MoveDown, RemoveItem, SaveDraftNow)
+                var item = new PackEntryItem(info, MoveUp, MoveDown, RemoveItem, SaveDraftNow, LaneStore)
                 {
                     RatesText = string.IsNullOrWhiteSpace(e.Rates) ? "1" : e.Rates,
                     Diffname = string.IsNullOrWhiteSpace(e.Diffname) ? $"{info.Title} [{info.Creator}]" : e.Diffname,
                     ArtistOverride = string.IsNullOrWhiteSpace(e.Artist) ? info.Artist : e.Artist,
-                    Pitch = e.Pitch
+                    Pitch = e.Pitch,
                 };
+                // Older drafts only have the Mirror switch.
+                item.Lanes.Load(e.Lanes ?? (e.Mirror && info.Keys >= 2 ? LaneOrder.Mirror(info.Keys).Pattern : ""));
                 Entries.Add(item);
             }
             HasPendingDraft = false;
@@ -396,7 +487,9 @@ public sealed partial class PackViewModel : ObservableObject
                 Rates = e.RatesText,
                 Diffname = e.Diffname,
                 Artist = e.ArtistOverride,
-                Pitch = e.Pitch
+                Pitch = e.Pitch,
+                Mirror = e.Lanes.Order?.IsMirror == true,
+                Lanes = e.Lanes.DraftText
             }).ToList()
         };
         DraftStore.SaveDraft(_draftPath, draft);
@@ -410,6 +503,12 @@ public sealed partial class PackViewModel : ObservableObject
         if (string.IsNullOrWhiteSpace(_songsDir) || !Directory.Exists(_songsDir))
         {
             StatusText = "Choose your osu! Songs folder first.";
+            return;
+        }
+
+        if (LanesProblem() is { } lanesProblem)
+        {
+            StatusText = lanesProblem;
             return;
         }
 
@@ -433,7 +532,8 @@ public sealed partial class PackViewModel : ObservableObject
                     Rates = rates,
                     Diffname = e.Diffname.Trim(),
                     ArtistOverride = e.ArtistOverride.Trim(),
-                    PitchOverride = e.Pitch
+                    PitchOverride = e.Pitch,
+                    Lanes = e.Lanes.Order
                 };
             }).ToList();
 

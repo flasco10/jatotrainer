@@ -6,7 +6,7 @@
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <ApplicationIcon>..\..\..\assets\jatotrainer.ico</ApplicationIcon>
     <!-- The release build passes -p:Version=<tag>; the updater compares GitHub's latest tag with this. -->
-    <Version>2.1.0</Version>
+    <Version>2.2.0</Version>
   </PropertyGroup>
 
   <ItemGroup>

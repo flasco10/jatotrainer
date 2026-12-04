@@ -12,6 +12,9 @@ public sealed class PackDraftEntry
     public string? ArtistUnicode { get; set; }
     public string? Tags { get; set; }
     public bool Pitch { get; set; } = true;
+    public bool Mirror { get; set; }
+    /// <summary>Lane order pattern ("2143"); null = none, or the old Mirror flag.</summary>
+    public string? Lanes { get; set; }
     public bool VariousArtists { get; set; }
 }
 
@@ -34,6 +37,9 @@ public sealed class MarathonDraftEntry
     public string Path { get; set; } = "";
     public double Rate { get; set; } = 1.0;
     public bool Pitch { get; set; } = true;
+    public bool Mirror { get; set; }
+    /// <summary>Lane order pattern ("2143"); null = none, or the old Mirror flag.</summary>
+    public string? Lanes { get; set; }
     public double BreakAfter { get; set; }
     public double? Weight { get; set; }
     public int? Row { get; set; }

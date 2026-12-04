@@ -21,6 +21,9 @@ public sealed class PackChartEntry
     public string? ArtistUnicodeOverride { get; init; }
     public string? TagsOverride { get; init; }
     public bool? PitchOverride { get; init; }
+    public bool Mirror { get; init; }
+    /// <summary>A lane order for this chart; when set it replaces <see cref="Mirror"/>.</summary>
+    public Jatotrainer.Core.Transform.LaneOrder? Lanes { get; init; }
     public bool? VariousArtistsOverride { get; init; }
 }
 
@@ -238,6 +241,10 @@ public static class PackBuilder
                 var sourceDoc = OsuFile.Parse(sourcePath);
                 if (OsuFile.GetKv(sourceDoc.GetSection("General"), "Mode") != "3")
                     throw new ArgumentException("Pack maker supports osu!mania charts only.");
+                var lanes = entry.Lanes is { IsIdentity: false } order ? order
+                    : entry.Mirror ? LaneOrder.Mirror(MapMirror.Keys(sourceDoc)) : null;
+                if (lanes is not null)
+                    MapMirror.Apply(sourceDoc, order: lanes);
 
                 var meta = sourceDoc.GetSection("Metadata");
                 var title = OsuFile.GetKv(meta, "Title") ?? (string.IsNullOrEmpty(entry.Title) ? Path.GetFileNameWithoutExtension(sourcePath) : entry.Title);
@@ -256,6 +263,9 @@ public static class PackBuilder
                 var baseVersion = !string.IsNullOrWhiteSpace(entry.Diffname)
                     ? entry.Diffname
                     : $"{title} [{charter}]";
+                if (lanes is not null && MapMirror.TagFor(null, null, lanes) is var lanesTag &&
+                    !baseVersion.Contains(lanesTag, StringComparison.OrdinalIgnoreCase))
+                    baseVersion += $" [{lanesTag}]";
                 if (useVarious && request.IncludeArtistInDiffname)
                 {
                     var prefix = $"{diffArtist} - ";

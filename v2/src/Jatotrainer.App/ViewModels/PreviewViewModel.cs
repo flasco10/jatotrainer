@@ -23,6 +23,7 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
     private LnMode _lnMode = LnMode.Off;
     private LnDensity _lnDensity = LnDensity.Head;
     private LnGap _lnGap = LnGap.Beat1_4;
+    private MirrorRange? _lanes;
     private bool _isTabActive;
     private bool _needsRebuild;
     private bool _updatingTimeFromTick;
@@ -131,7 +132,7 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
     public string NoteSpeedLabel => $"Notespeed {NoteSpeed} ({Math.Round(EffectiveApproachMs)} ms)";
     public string DimPercentLabel => $"{Math.Round(DimOpacity * 100)}%";
     public string VolumePercentLabel => $"{Math.Round(Volume * 100)}%";
-    public string CompareButtonText => UseTransformedPreview ? "Showing: your rate + LN ⇄" : "Showing: original 1.0x ⇄";
+    public string CompareButtonText => UseTransformedPreview ? "Showing: your settings ⇄" : "Showing: original 1.0x ⇄";
 
     public PreviewViewModel()
     {
@@ -243,7 +244,8 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
         LnMode lnMode,
         LnDensity lnDensity,
         LnGap lnGap,
-        bool isTabActive)
+        bool isTabActive,
+        MirrorRange? lanes = null)
     {
         var mapChanged = !string.Equals(_map?.Path, map?.Path, StringComparison.OrdinalIgnoreCase);
         var transformChanged =
@@ -251,7 +253,8 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
             _pitch != pitch ||
             _lnMode != lnMode ||
             _lnDensity != lnDensity ||
-            _lnGap != lnGap;
+            _lnGap != lnGap ||
+            _lanes?.ToString() != lanes?.ToString();
 
         // Only a different chart clears the section; the rescan after a cut briefly drops and reselects the same one.
         if (map is not null && !string.Equals(map.Path, _sectionMapPath, StringComparison.OrdinalIgnoreCase))
@@ -266,6 +269,7 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
         _lnMode = lnMode;
         _lnDensity = lnDensity;
         _lnGap = lnGap;
+        _lanes = lanes;
 
         var tabJustOpened = !_isTabActive && isTabActive;
         _isTabActive = isTabActive;
@@ -460,6 +464,7 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
         var effectiveLnMode = UseTransformedPreview ? _lnMode : LnMode.Off;
         var effectiveLnDensity = _lnDensity;
         var effectiveLnGap = _lnGap;
+        var effectiveLanes = UseTransformedPreview ? _lanes : null;
         var effectivePitch = _pitch;
         var prevFraction = !resetPosition && DurationMs > 1.0
             ? Math.Clamp(CurrentTimeMs / DurationMs, 0.0, 1.0)
@@ -475,7 +480,7 @@ public sealed partial class PreviewViewModel : ObservableObject, IDisposable
         try
         {
             built = await Task.Run(
-                () => ChartPreviewBuilder.Build(map.Path, effectiveRate, effectiveLnMode, effectiveLnDensity, effectiveLnGap),
+                () => ChartPreviewBuilder.Build(map.Path, effectiveRate, effectiveLnMode, effectiveLnDensity, effectiveLnGap, lanes: effectiveLanes),
                 ct);
         }
         catch (OperationCanceledException)
