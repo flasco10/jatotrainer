@@ -105,10 +105,10 @@ public sealed class ConversionWarningTests
         settings.SmToOsu.Catalog.Add(new(new ConversionCatalogEntry { Path = "sample.sm" }, true));
         var vm = new StepManiaViewModel();
         vm.LoadPreferences(settings, () => { });
-        vm.RateText = "wrong";
+        vm.OdText = "wrong";
         await vm.ConvertSelectedCommand.ExecuteAsync(null);
         Assert.True(vm.ShowConversionWarning);
-        Assert.Contains("numeric rate", vm.FailureAdvice);
+        Assert.Contains("OD and HP", vm.FailureAdvice);
         Assert.False(vm.HasSuggestedOptions);
         vm.DismissConversionWarningCommand.Execute(null);
         Assert.False(vm.ShowConversionWarning);

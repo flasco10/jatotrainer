@@ -29,7 +29,7 @@ public sealed class ConverterViewTests
         preferences.SmToOsu.Catalog.Add(new(new ConversionCatalogEntry { Path = "sample.sm" }, true));
         var vm = new StepManiaViewModel();
         vm.LoadPreferences(preferences, () => { });
-        vm.RateText = "invalid";
+        vm.OdText = "invalid";
         await vm.ConvertSelectedCommand.ExecuteAsync(null);
         var view = new StepManiaView { DataContext = vm };
         var window = new Window { Width = 1360, Height = 800, Content = view };

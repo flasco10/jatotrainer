@@ -275,6 +275,108 @@ public sealed class StepManiaConverterTests : IDisposable
     }
 
     [Fact]
+    public async Task PackArchiveReferencesEachSongsMediaAndCollectionUsesExactChartHashes()
+    {
+        var original = WriteSsc();
+        var pack = Path.Combine(_tempDir, "Songs", "Practice Pack");
+        var inputs = new List<ConversionCatalogEntry>();
+        for (var i = 1; i <= 2; i++)
+        {
+            var song = Path.Combine(pack, $"Song {i}");
+            Directory.CreateDirectory(song);
+            var simfile = Path.Combine(song, "chart.ssc");
+            File.WriteAllText(simfile, File.ReadAllText(original).Replace("空の涙", $"Song {i}").Replace("Sky Tears", $"Song {i}"));
+            File.WriteAllText(Path.Combine(song, "music.wav"), $"Audio {i}");
+            File.Copy(Path.Combine(_sourceDir, "bg.png"), Path.Combine(song, "bg.png"));
+        }
+        inputs.AddRange(StepManiaConverter.Catalog(pack, ConversionDirection.SmToOsu).Items);
+        // A duplicate selection must not add a second copy of the same chart.
+        inputs.Add(inputs[0]);
+        var request = new ConversionBatchRequest { Entries = inputs, OutputDir = _outputDir };
+        var first = await StepManiaConverter.ConvertBatchAsync(request);
+        Assert.Empty(first.Failures);
+        Assert.Equal(2, first.ConvertedCharts);
+        var archive = Assert.Single(first.OutputPaths);
+        Assert.Equal(archive, Assert.Single(first.NewPackages));
+        var collection = Assert.Single(first.CollectionPaths);
+        var expectedHashes = new List<string>();
+        using (var zip = ZipFile.OpenRead(archive))
+        {
+            var charts = zip.Entries.Where(entry => entry.Name.EndsWith(".osu")).ToList();
+            Assert.Equal(2, charts.Count);
+            var backgrounds = new HashSet<string>();
+            foreach (var chart in charts)
+            {
+                using var stream = chart.Open();
+                using var bytes = new MemoryStream();
+                stream.CopyTo(bytes);
+                expectedHashes.Add(Convert.ToHexString(System.Security.Cryptography.MD5.HashData(bytes.ToArray())).ToLowerInvariant());
+                var doc = OsuFile.ParseText(Encoding.UTF8.GetString(bytes.ToArray()));
+                Assert.Equal("Practice Pack", OsuFile.GetKv(doc.GetSection("Metadata"), "Source"));
+                var title = OsuFile.GetKv(doc.GetSection("Metadata"), "Title")!;
+                var audioName = OsuFile.GetKv(doc.GetSection("General"), "AudioFilename")!;
+                using var audio = new StreamReader(zip.GetEntry(audioName)!.Open());
+                Assert.Equal($"Audio {title[^1]}", audio.ReadToEnd());
+                var background = Assert.Single(doc.GetSection("Events"), line => line.StartsWith("0,0,")).Split('"')[1];
+                Assert.NotNull(zip.GetEntry(background));
+                backgrounds.Add(background);
+            }
+            Assert.Equal(2, backgrounds.Count);
+        }
+
+        using (var reader = new BinaryReader(File.OpenRead(collection)))
+        {
+            Assert.True(reader.ReadInt32() > 0);
+            Assert.Equal(1, reader.ReadInt32());
+            Assert.Equal(0x0b, reader.ReadByte());
+            Assert.Contains("Practice Pack", reader.ReadString());
+            Assert.Equal(2, reader.ReadInt32());
+            var actualHashes = Enumerable.Range(0, 2).Select(_ =>
+            {
+                Assert.Equal(0x0b, reader.ReadByte());
+                return reader.ReadString();
+            }).ToArray();
+            Assert.Equal(expectedHashes.OrderBy(h => h), actualHashes.OrderBy(h => h));
+        }
+
+        inputs.Reverse();
+        var repeated = await StepManiaConverter.ConvertBatchAsync(request);
+        Assert.Equal(archive, Assert.Single(repeated.OutputPaths));
+        Assert.Equal(collection, Assert.Single(repeated.CollectionPaths));
+        Assert.Empty(repeated.NewPackages);
+        Assert.Single(Directory.GetFiles(_outputDir, "*.osz"));
+        var changed = await StepManiaConverter.ConvertBatchAsync(new ConversionBatchRequest
+        {
+            Entries = inputs, OutputDir = _outputDir, Od = 9
+        });
+        Assert.NotEqual(archive, Assert.Single(changed.OutputPaths));
+        Assert.NotEqual(collection, Assert.Single(changed.CollectionPaths));
+        Assert.Equal(2, Directory.GetFiles(_outputDir, "*.osz").Length);
+    }
+
+    [Fact]
+    public void MiniHoldFilterKeepsHeadsAndRetainsHoldsAtThresholdInBothDirections()
+    {
+        var ssc = WriteSsc(chartNotes: "2000\n3000\n0020\n0000\n,\n0030\n0100\n0000\n0000");
+        var sm = Assert.Single(StepManiaConverter.Catalog(ssc, ConversionDirection.SmToOsu).Items);
+        var defaultSm = StepManiaConverter.BuildSmToOsuModel(sm);
+        Assert.Equal((250, 0, 750), defaultSm.Objects[0]);
+        Assert.Equal(750, StepManiaConverter.BuildSmToOsuModel(sm, minimumHoldMs: 500).Objects[0].EndMs);
+        var cleanedSm = StepManiaConverter.BuildSmToOsuModel(sm, minimumHoldMs: 501);
+        Assert.Equal((250, 0, (int?)null), cleanedSm.Objects[0]);
+        Assert.NotNull(cleanedSm.Objects[1].EndMs);
+
+        var osu = WriteSampleOsu(objects: "64,192,1000,128,0,1020:0:0:0:0:\n192,192,1500,128,0,2000:0:0:0:0:");
+        var mania = Assert.Single(StepManiaConverter.Catalog(osu, ConversionDirection.OsuToSm).Items);
+        var defaultOsu = StepManiaConverter.BuildOsuToSmModel(mania);
+        Assert.Equal(2, SmNoteData.Parse(defaultOsu.Chart.NotesRaw, true).Events.Count(note => note.TailBeat is not null));
+        var cleanedOsu = StepManiaConverter.BuildOsuToSmModel(mania, minimumHoldMs: 50);
+        var (_, notes) = SmNoteData.Parse(cleanedOsu.Chart.NotesRaw, true);
+        Assert.Null(Assert.Single(notes, n => n.Column == 0).TailBeat);
+        Assert.NotNull(Assert.Single(notes, n => n.Column == 1).TailBeat);
+    }
+
+    [Fact]
     public void TimingEngine_StopsDelaysWarpsAndFakes_MatchNativeEngine()
     {
         var notes = """

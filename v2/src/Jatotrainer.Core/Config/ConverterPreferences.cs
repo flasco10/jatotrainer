@@ -22,8 +22,8 @@ public sealed class ConverterProfile
     public string SourcePath { get; set; } = "";
     public string OutputPath { get; set; } = "";
     public string FilterText { get; set; } = "";
-    public string RateText { get; set; } = "1";
-    public bool Pitch { get; set; } = true;
+    public bool RemoveMiniHolds { get; set; }
+    public string MinimumHoldText { get; set; } = "50";
     public string OdText { get; set; } = "8";
     public string HpText { get; set; } = "5";
     public bool StrictSync { get; set; } = true;

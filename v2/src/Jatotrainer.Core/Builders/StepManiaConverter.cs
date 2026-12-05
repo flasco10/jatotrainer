@@ -2,6 +2,7 @@ using System.Globalization;
 using Jatotrainer.Core.Difficulty;
 using System.IO.Compression;
 using System.Text;
+using System.Security.Cryptography;
 using Jatotrainer.Core.Audio;
 using Jatotrainer.Core.Osu;
 using Jatotrainer.Core.StepMania;
@@ -45,6 +46,7 @@ public sealed class ConversionBatchRequest
     public bool StrictSync { get; init; } = true;
     public bool Approximate { get; init; }
     public bool IncludeExternalAssets { get; init; }
+    public int MinimumHoldMs { get; init; }
     public bool IncludeMsd { get; init; }
     public string MsdVersion { get; init; } = MsdCalculator.DefaultVersion;
     public string MsdNameTemplate { get; init; } = MsdCalculator.PrefixTemplate;
@@ -55,7 +57,11 @@ public sealed record ConversionBatchResult(
     List<string> OutputPaths,
     List<string> Warnings,
     List<string> Failures,
-    int ConvertedCharts);
+    int ConvertedCharts)
+{
+    public List<string> CollectionPaths { get; } = [];
+    public List<string> NewPackages { get; } = [];
+}
 
 public sealed record SmToOsuModel(
     ConversionCatalogEntry Entry,
@@ -144,7 +150,7 @@ public static class StepManiaConverter
                 if (direction == ConversionDirection.SmToOsu)
                 {
                     var song = SmParser.ParseFile(path);
-                    var pack = Directory.GetParent(Path.GetDirectoryName(path) ?? "")?.Name ?? "";
+                    var pack = Path.GetFileName(GetPackDirectory(path));
                     for (var i = 0; i < song.Charts.Count; i++)
                     {
                         var chart = song.Charts[i];
@@ -210,7 +216,8 @@ public static class StepManiaConverter
         double od = 8.0,
         double hp = 5.0,
         bool approximate = false,
-        bool includeExternalAssets = false)
+        bool includeExternalAssets = false,
+        int minimumHoldMs = 0)
     {
         var song = SmParser.ParseFile(entry.Path);
         if (entry.ChartIndex < 0 || entry.ChartIndex >= song.Charts.Count)
@@ -265,6 +272,11 @@ public static class StepManiaConverter
 
             var start = engine.TimeAt(ev.StartBeat) / rate;
             double? end = ev.TailBeat is { } tb ? engine.TimeAt(tb) / rate : null;
+            if (end is { } tail && IsMiniHold((tail - start) * 1000.0, minimumHoldMs))
+            {
+                end = null;
+                CountWarning("mini LNs converted to taps");
+            }
             rawObjects.Add((start, ev.Column, end));
         }
 
@@ -473,7 +485,8 @@ public static class StepManiaConverter
         double rate = 1.0,
         bool strict = true,
         int meter = 12,
-        bool approximate = false)
+        bool approximate = false,
+        int minimumHoldMs = 0)
     {
         var doc = OsuFile.Parse(entry.Path);
         var general = doc.GetSection("General");
@@ -516,6 +529,7 @@ public static class StepManiaConverter
 
         var points = red.Select(kv => (TimeSec: kv.Key, kv.Value.Bpm, kv.Value.Meter)).ToList();
         var rawNotes = new List<(double StartSec, int Column, double? EndSec)>();
+        var miniHolds = 0;
 
         foreach (var rawLine in doc.GetSection("HitObjects"))
         {
@@ -547,8 +561,16 @@ public static class StepManiaConverter
                 warnings.Add("Custom hitsound attachment omitted");
             }
 
+            if (endSec is { } tail && IsMiniHold((tail - t) * 1000.0 / rate, minimumHoldMs))
+            {
+                endSec = null;
+                miniHolds++;
+            }
             rawNotes.Add((t, col, endSec));
         }
+
+        if (miniHolds > 0)
+            warnings.Add($"Mini LNs converted to taps: {miniHolds}");
 
         if (rawNotes.Count == 0)
             throw new ArgumentException("Empty chart.");
@@ -683,10 +705,13 @@ public static class StepManiaConverter
         IProgress<(double Fraction, string Message)>? progress = null,
         CancellationToken ct = default)
     {
+        if (request.MinimumHoldMs is < 0 or > 1000)
+            throw new ArgumentException("Minimum LN length must be between 0 and 1000 ms.");
         if (!double.IsFinite(request.Rate) || request.Rate < 0.1 || request.Rate > 5.0)
             throw new ArgumentException("Rate must be between 0.1 and 5.");
-        if (!double.IsFinite(request.Od) || request.Od < 0 || request.Od > 10 ||
-            !double.IsFinite(request.Hp) || request.Hp < 0 || request.Hp > 10)
+        if (request.Direction == ConversionDirection.SmToOsu &&
+            (!double.IsFinite(request.Od) || request.Od < 0 || request.Od > 10 ||
+             !double.IsFinite(request.Hp) || request.Hp < 0 || request.Hp > 10))
             throw new ArgumentException("OD/HP must be 0–10.");
         if (request.Meter is < 1 or > 99)
             throw new ArgumentException("StepMania meter must be 1–99.");
@@ -704,16 +729,25 @@ public static class StepManiaConverter
         var failures = new List<string>();
         var warnings = new List<string>();
         var paths = new List<string>();
+        var collections = new List<string>();
+        var newPackages = new List<string>();
+        var pathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var entries = request.Entries
+            .GroupBy(entry => Path.GetFullPath(entry.Path), pathComparer)
+            .SelectMany(group => group.DistinctBy(entry => entry.ChartIndex))
+            .OrderBy(entry => Path.GetFullPath(entry.Path), pathComparer)
+            .ThenBy(entry => entry.ChartIndex)
+            .ToList();
 
-        for (var i = 0; i < request.Entries.Count; i++)
+        for (var i = 0; i < entries.Count; i++)
         {
             ct.ThrowIfCancellationRequested();
-            var info = request.Entries[i];
+            var info = entries[i];
             try
             {
                 if (request.Direction == ConversionDirection.SmToOsu)
                 {
-                    var model = BuildSmToOsuModel(info, request.Rate, request.Od, request.Hp, request.Approximate, request.IncludeExternalAssets);
+                    var model = BuildSmToOsuModel(info, request.Rate, request.Od, request.Hp, request.Approximate, request.IncludeExternalAssets, request.MinimumHoldMs);
                     if (request.IncludeMsd)
                     {
                         if (model.Keys != 4)
@@ -727,13 +761,13 @@ public static class StepManiaConverter
                     smModels.Add(model);
                 }
                 else
-                    osuModels.Add(BuildOsuToSmModel(info, request.Rate, request.StrictSync, request.Meter, request.Approximate));
+                    osuModels.Add(BuildOsuToSmModel(info, request.Rate, request.StrictSync, request.Meter, request.Approximate, request.MinimumHoldMs));
             }
             catch (Exception ex)
             {
                 failures.Add($"{info.Title} [{info.Version}]: {ex.Message}");
             }
-            progress?.Report((0.35 * (i + 1) / request.Entries.Count, $"Read {info.Title} [{info.Version}]"));
+            progress?.Report((0.35 * (i + 1) / entries.Count, $"Read {info.Title} [{info.Version}]"));
         }
 
         var isOneX = Math.Abs(request.Rate - 1.0) < 1e-9;
@@ -744,30 +778,24 @@ public static class StepManiaConverter
         {
             if (request.Direction == ConversionDirection.SmToOsu)
             {
-                var groups = smModels.GroupBy(m => (
-                    Dir: Path.GetDirectoryName(m.Entry.Path) ?? "",
-                    Title: m.Song.GetTag("TITLE"),
-                    Artist: m.Song.GetTag("ARTIST"),
-                    m.AudioPath,
-                    m.BackgroundPath ?? "",
-                    m.PadSeconds,
-                    m.PreviewTimeMs,
-                    m.Entry.Pack
-                )).ToList();
+                var groups = smModels.GroupBy(m => GetPackDirectory(m.Entry.Path), pathComparer).ToList();
 
                 for (var gIdx = 0; gIdx < groups.Count; gIdx++)
                 {
                     ct.ThrowIfCancellationRequested();
                     var models = groups[gIdx].ToList();
-                    var folder = Path.Combine(work, $"song-{gIdx}");
+                    var folder = Path.Combine(work, $"pack-{gIdx}");
                     Directory.CreateDirectory(folder);
+                    var failedModels = new HashSet<SmToOsuModel>();
 
                     try
                     {
-                        var first = models[0];
-                        var songTitle = NullIfEmpty(first.Song.GetTag("TITLE")) ?? first.Entry.Title;
-                        var songArtist = NullIfEmpty(first.Song.GetTag("ARTIST")) ?? first.Entry.Artist;
+                        var pack = Path.GetFileName(groups[gIdx].Key);
+                        if (string.IsNullOrWhiteSpace(pack)) pack = "StepMania pack";
                         var mediaCache = new Dictionary<(string Audio, double Pad), string>();
+                        var backgrounds = new Dictionary<string, string>(pathComparer);
+                        var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        var hashes = new List<string>();
 
                         async Task<string> PrepareAudioAsync(string srcAudio, double pad)
                         {
@@ -776,137 +804,185 @@ public static class StepManiaConverter
                                 return cached;
 
                             var suffix = isOneX && pad == 0 ? Path.GetExtension(srcAudio) : pad > 0 ? ".wav" : ".mp3";
-                            var name = "audio" + (mediaCache.Count == 0 ? "" : $" {mediaCache.Count + 1}") + suffix;
+                            var name = $"audio-{mediaCache.Count + 1}{suffix}";
                             var dest = Path.Combine(folder, name);
 
-                            if (isOneX && pad == 0)
+                            var intermediate = Path.Combine(work, $"rate-{Guid.NewGuid():N}.mp3");
+                            try
                             {
-                                File.Copy(srcAudio, dest, overwrite: true);
-                            }
-                            else
-                            {
-                                if (string.IsNullOrWhiteSpace(request.FfmpegPath) || !File.Exists(request.FfmpegPath))
-                                    throw new InvalidOperationException("FFmpeg is required for rates and negative-time audio padding.");
-
-                                var intermediate = isOneX ? srcAudio : Path.Combine(folder, "_rate.mp3");
-                                if (!isOneX)
-                                    await FfmpegService.EncodeAudioAsync(request.FfmpegPath, srcAudio, intermediate, request.Rate, request.Pitch, 320, ct);
-
-                                if (pad > 0)
-                                    await FfmpegService.PadAudioToWavAsync(request.FfmpegPath, intermediate, dest, pad, ct);
+                                if (isOneX && pad == 0)
+                                {
+                                    File.Copy(srcAudio, dest);
+                                }
                                 else
-                                    File.Move(intermediate, dest, overwrite: true);
+                                {
+                                    if (string.IsNullOrWhiteSpace(request.FfmpegPath) || !File.Exists(request.FfmpegPath))
+                                        throw new InvalidOperationException("FFmpeg is required for rates and negative-time audio padding.");
 
-                                if (!isOneX && File.Exists(intermediate) && intermediate != dest)
-                                    File.Delete(intermediate);
+                                    if (!isOneX)
+                                        await FfmpegService.EncodeAudioAsync(request.FfmpegPath, srcAudio, intermediate, request.Rate, request.Pitch, 320, ct);
+
+                                    if (pad > 0)
+                                        await FfmpegService.PadAudioToWavAsync(request.FfmpegPath, isOneX ? srcAudio : intermediate, dest, pad, ct);
+                                    else
+                                        File.Move(intermediate, dest);
+                                }
+                            }
+                            catch
+                            {
+                                File.Delete(dest);
+                                throw;
+                            }
+                            finally
+                            {
+                                File.Delete(intermediate);
                             }
 
                             mediaCache[key] = name;
                             return name;
                         }
 
-                        var bgFile = CopyOptionalBackground(first.BackgroundPath, folder, warnings);
                         foreach (var m in models)
                         {
-                            var audioName = await PrepareAudioAsync(m.AudioPath, m.PadSeconds);
-                            var titlePlain = NullIfEmpty(m.Song.GetTag("TITLETRANSLIT")) ?? NullIfEmpty(m.Song.GetTag("TITLE")) ?? m.Entry.Title;
-                            var artistPlain = NullIfEmpty(m.Song.GetTag("ARTISTTRANSLIT")) ?? NullIfEmpty(m.Song.GetTag("ARTIST")) ?? m.Entry.Artist;
-                            var pack = m.Entry.Pack;
-                            var tags = string.Join(" ", pack.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Append("jatotrainer").Distinct());
-
-                            var evLines = string.IsNullOrEmpty(bgFile) ? new List<string>() : [$"0,0,\"{bgFile}\",0,0"];
-                            var objLines = m.Objects.Select(o =>
+                            ct.ThrowIfCancellationRequested();
+                            try
                             {
-                                var x = (int)Math.Floor((o.Column + 0.5) * 512.0 / m.Keys);
-                                return o.EndMs is { } end
-                                    ? $"{x},192,{o.StartMs},128,0,{end}:0:0:0:0:"
-                                    : $"{x},192,{o.StartMs},1,0,0:0:0:0:";
-                            }).ToList();
+                                var audioName = await PrepareAudioAsync(m.AudioPath, m.PadSeconds);
+                                var titlePlain = NullIfEmpty(m.Song.GetTag("TITLETRANSLIT")) ?? NullIfEmpty(m.Song.GetTag("TITLE")) ?? m.Entry.Title;
+                                var artistPlain = NullIfEmpty(m.Song.GetTag("ARTISTTRANSLIT")) ?? NullIfEmpty(m.Song.GetTag("ARTIST")) ?? m.Entry.Artist;
+                                var songTitle = NullIfEmpty(m.Song.GetTag("TITLE")) ?? m.Entry.Title;
+                                var songArtist = NullIfEmpty(m.Song.GetTag("ARTIST")) ?? m.Entry.Artist;
+                                var bgFile = "";
+                                if (m.BackgroundPath is { } artwork && !backgrounds.TryGetValue(artwork, out bgFile))
+                                {
+                                    bgFile = CopyOptionalBackground(artwork, folder, warnings);
+                                    backgrounds.Add(artwork, bgFile);
+                                }
+                                var tags = string.Join(" ", pack.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Append("jatotrainer").Distinct());
 
-                            var osuDoc = new OsuDocument("osu file format v14",
-                            [
-                                new OsuSection("General", [
-                                    $"AudioFilename:{audioName}",
-                                    $"PreviewTime:{m.PreviewTimeMs}",
-                                    "Mode:3",
-                                    "SampleSet:Normal"
-                                ]),
-                                new OsuSection("Metadata", [
-                                    $"Title:{CleanLine(titlePlain)}",
-                                    $"TitleUnicode:{CleanLine(songTitle)}",
-                                    $"Artist:{CleanLine(artistPlain)}",
-                                    $"ArtistUnicode:{CleanLine(songArtist)}",
-                                    $"Creator:{CleanLine(m.Entry.Creator)}",
-                                    $"Version:{CleanLine(m.Version)}",
-                                    "BeatmapID:0",
-                                    "BeatmapSetID:-1",
-                                    $"Source:{CleanLine(pack)}",
-                                    $"Tags:{CleanLine(tags)}"
-                                ]),
-                                new OsuSection("Difficulty", [
-                                    $"HPDrainRate:{m.Hp.ToString("G", CultureInfo.InvariantCulture)}",
-                                    $"CircleSize:{m.Keys}",
-                                    $"OverallDifficulty:{m.Od.ToString("G", CultureInfo.InvariantCulture)}",
-                                    "ApproachRate:5",
-                                    "SliderMultiplier:1.4",
-                                    "SliderTickRate:1"
-                                ]),
-                                new OsuSection("Events", evLines),
-                                new OsuSection("TimingPoints", m.TimingLines),
-                                new OsuSection("HitObjects", objLines)
-                            ]);
+                                var evLines = string.IsNullOrEmpty(bgFile) ? new List<string>() : [$"0,0,\"{bgFile}\",0,0"];
+                                var objLines = m.Objects.Select(o =>
+                                {
+                                    var x = (int)Math.Floor((o.Column + 0.5) * 512.0 / m.Keys);
+                                    return o.EndMs is { } end
+                                        ? $"{x},192,{o.StartMs},128,0,{end}:0:0:0:0:"
+                                        : $"{x},192,{o.StartMs},1,0,0:0:0:0:";
+                                }).ToList();
 
-                            var rawName = RateBuilder.SafeName($"{artistPlain} - {titlePlain} ({m.Entry.Creator}) [{m.Version}]");
-                            if (rawName.Length > 170) rawName = rawName[..170];
-                            if (string.IsNullOrEmpty(rawName)) rawName = "chart";
-                            var osuFilename = $"{rawName}.osu";
-                            var dup = 2;
-                            while (File.Exists(Path.Combine(folder, osuFilename)))
-                            {
-                                osuFilename = $"{rawName} ({dup}).osu";
-                                dup++;
+                                var osuDoc = new OsuDocument("osu file format v14",
+                                [
+                                    new OsuSection("General", [
+                                        $"AudioFilename:{audioName}",
+                                        $"PreviewTime:{m.PreviewTimeMs}",
+                                        "Mode:3",
+                                        "SampleSet:Normal"
+                                    ]),
+                                    new OsuSection("Metadata", [
+                                        $"Title:{CleanLine(titlePlain)}",
+                                        $"TitleUnicode:{CleanLine(songTitle)}",
+                                        $"Artist:{CleanLine(artistPlain)}",
+                                        $"ArtistUnicode:{CleanLine(songArtist)}",
+                                        $"Creator:{CleanLine(m.Entry.Creator)}",
+                                        $"Version:{CleanLine(m.Version)}",
+                                        "BeatmapID:0",
+                                        "BeatmapSetID:-1",
+                                        $"Source:{CleanLine(pack)}",
+                                        $"Tags:{CleanLine(tags)}"
+                                    ]),
+                                    new OsuSection("Difficulty", [
+                                        $"HPDrainRate:{m.Hp.ToString("G", CultureInfo.InvariantCulture)}",
+                                        $"CircleSize:{m.Keys}",
+                                        $"OverallDifficulty:{m.Od.ToString("G", CultureInfo.InvariantCulture)}",
+                                        "ApproachRate:5",
+                                        "SliderMultiplier:1.4",
+                                        "SliderTickRate:1"
+                                    ]),
+                                    new OsuSection("Events", evLines),
+                                    new OsuSection("TimingPoints", m.TimingLines),
+                                    new OsuSection("HitObjects", objLines)
+                                ]);
+
+                                var rawName = RateBuilder.SafeName($"{artistPlain} - {titlePlain} ({m.Entry.Creator}) [{m.Version}]");
+                                if (rawName.Length > 170) rawName = rawName[..170];
+                                if (string.IsNullOrEmpty(rawName)) rawName = "chart";
+                                var osuFilename = $"{rawName}.osu";
+                                var dup = 2;
+                                while (!usedNames.Add(osuFilename))
+                                {
+                                    osuFilename = $"{rawName} ({dup}).osu";
+                                    dup++;
+                                }
+                                var bytes = Encoding.UTF8.GetBytes(osuDoc.Serialize());
+                                var stagedChart = Path.Combine(work, "chart.tmp");
+                                await File.WriteAllBytesAsync(stagedChart, bytes, ct);
+                                File.Move(stagedChart, Path.Combine(folder, osuFilename));
+                                hashes.Add(Convert.ToHexString(MD5.HashData(bytes)).ToLowerInvariant());
+                                warnings.AddRange(m.Warnings.Select(w => $"{m.Entry.Title} [{m.Version}]: {w}"));
                             }
-                            await File.WriteAllBytesAsync(Path.Combine(folder, osuFilename), Encoding.UTF8.GetBytes(osuDoc.Serialize()), ct);
+                            catch (Exception ex) when (ex is not OperationCanceledException)
+                            {
+                                failedModels.Add(m);
+                                failures.Add($"{m.Entry.Title} [{m.Version}]: {ex.Message}");
+                            }
                         }
 
-                        var baseLabel = RateBuilder.SafeName($"{songArtist} - {songTitle}");
-                        if (baseLabel.Length > 100) baseLabel = baseLabel[..100];
-                        var preferred = $"{baseLabel} [jt x{RateBuilder.FormatRate(request.Rate)}]";
+                        if (hashes.Count == 0)
+                            continue;
 
-                        var oszDest = Path.Combine(outputRoot, $"{preferred}.osz");
-                        var dupZip = 2;
-                        while (File.Exists(oszDest))
-                        {
-                            oszDest = Path.Combine(outputRoot, $"{preferred} ({dupZip}).osz");
-                            dupZip++;
-                        }
+                        var label = RateBuilder.SafeName(pack).Trim();
+                        if (label.Length > 100) label = label[..100];
+                        if (string.IsNullOrWhiteSpace(label)) label = "StepMania pack";
+                        var rateSuffix = isOneX ? "" : $" x{RateBuilder.FormatRate(request.Rate)}";
+                        var preferred = $"{label} [jt{rateSuffix}]";
 
-                        var tempZip = Path.Combine(outputRoot, $".jato-tmp-{Guid.NewGuid():N}.osz");
+                        var tempZip = Path.Combine(outputRoot, $".jato-tmp-{Guid.NewGuid():N}.tmp");
+                        string archivePath;
+                        bool created;
                         try
                         {
                             using (var zip = ZipFile.Open(tempZip, ZipArchiveMode.Create))
                             {
-                                foreach (var f in Directory.EnumerateFiles(folder).OrderBy(x => x, StringComparer.Ordinal))
-                                    zip.CreateEntryFromFile(f, Path.GetFileName(f), CompressionLevel.Optimal);
+                                foreach (var file in Directory.EnumerateFiles(folder).OrderBy(Path.GetFileName, StringComparer.Ordinal))
+                                {
+                                    ct.ThrowIfCancellationRequested();
+                                    var entry = zip.CreateEntry(Path.GetFileName(file), CompressionLevel.Optimal);
+                                    // Stable timestamps give identical ZIP bytes on repeated exports.
+                                    entry.LastWriteTime = new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
+                                    using var input = File.OpenRead(file);
+                                    using var output = entry.Open();
+                                    await input.CopyToAsync(output, ct);
+                                }
                             }
-                            File.Move(tempZip, oszDest);
+                            (archivePath, created) = await PublishPackAsync(tempZip, outputRoot, preferred, ct);
                         }
                         finally
                         {
-                            if (File.Exists(tempZip))
-                                try { File.Delete(tempZip); } catch { }
+                            File.Delete(tempZip);
                         }
 
-                        paths.Add(oszDest);
-                        foreach (var m in models)
+                        paths.Add(archivePath);
+                        if (created) newPackages.Add(archivePath);
+                        else warnings.Add($"Reused identical pack: {Path.GetFileName(archivePath)}");
+
+                        try
                         {
-                            warnings.AddRange(m.Warnings.Select(w => $"{m.Entry.Title} [{m.Version}]: {w}"));
-                            progress?.Report((0.35 + 0.65 * (gIdx + 1) / groups.Count, $"Saved {m.Entry.Title} [{m.Version}]"));
+                            var collectionName = Path.GetFileNameWithoutExtension(archivePath);
+                            var collectionPath = await PublishCollectionAsync(
+                                outputRoot, collectionName, PackCollection.Serialize(collectionName, hashes), ct);
+                            collections.Add(collectionPath);
                         }
+                        catch (Exception ex) when (ex is not OperationCanceledException)
+                        {
+                            warnings.Add($"{pack}: archive saved, but the collection file could not be written. {ex.Message}");
+                        }
+
+                        progress?.Report((0.35 + 0.65 * (gIdx + 1) / groups.Count, $"Saved {pack}"));
                     }
-                    catch (Exception ex)
+                    catch (Exception ex) when (ex is not OperationCanceledException)
                     {
-                        failures.AddRange(models.Select(m => $"{m.Entry.Title} [{m.Version}]: {ex.Message}"));
+                        // Charts already rejected while preparing the pack have their own errors.
+                        failures.AddRange(models.Where(m => !failedModels.Contains(m))
+                            .Select(m => $"{m.Entry.Title} [{m.Version}]: {ex.Message}"));
                     }
                 }
             }
@@ -1060,7 +1136,83 @@ public static class StepManiaConverter
         }
 
         progress?.Report((1.0, $"Finished: {paths.Count} export(s); {failures.Count} rejected difficulty(s)"));
-        return new ConversionBatchResult(paths, warnings, failures, request.Entries.Count - failures.Count);
+        var result = new ConversionBatchResult(paths, warnings, failures, entries.Count - failures.Count);
+        result.CollectionPaths.AddRange(collections);
+        result.NewPackages.AddRange(newPackages);
+        return result;
+    }
+
+    private static string GetPackDirectory(string chartPath)
+    {
+        var songFolder = Path.GetDirectoryName(Path.GetFullPath(chartPath))!;
+        var parent = Directory.GetParent(songFolder);
+        // Flat packs immediately under Songs can contain simfiles directly.
+        return parent is null || parent.Name.Equals("Songs", StringComparison.OrdinalIgnoreCase)
+            ? songFolder : parent.FullName;
+    }
+
+    private static bool IsMiniHold(double durationMs, int threshold)
+        => threshold > 0 && durationMs >= 0 && durationMs + 1e-6 < threshold;
+
+    private static async Task<(string Path, bool Created)> PublishPackAsync(
+        string stagedPath, string directory, string name, CancellationToken ct)
+    {
+        var stagedLength = new FileInfo(stagedPath).Length;
+        byte[]? stagedHash = null;
+        for (var number = 1; ; number++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var path = Path.Combine(directory, (number == 1 ? name : $"{name} ({number})") + ".osz");
+            try
+            {
+                File.Move(stagedPath, path);
+                return (path, true);
+            }
+            catch (IOException) when (File.Exists(path))
+            {
+                using var existing = File.OpenRead(path);
+                if (existing.Length != stagedLength) continue;
+                if (stagedHash is null)
+                {
+                    using var staged = File.OpenRead(stagedPath);
+                    stagedHash = await SHA256.HashDataAsync(staged, ct);
+                }
+                var currentHash = await SHA256.HashDataAsync(existing, ct);
+                if (currentHash.AsSpan().SequenceEqual(stagedHash))
+                    return (path, false);
+            }
+        }
+    }
+
+    private static async Task<string> PublishCollectionAsync(
+        string directory, string name, byte[] content, CancellationToken ct)
+    {
+        var temporary = Path.Combine(directory, $".jato-tmp-{Guid.NewGuid():N}.tmp");
+        try
+        {
+            await File.WriteAllBytesAsync(temporary, content, ct);
+            for (var number = 1; ; number++)
+            {
+                ct.ThrowIfCancellationRequested();
+                var stem = number == 1 ? name : $"{name} ({number})";
+                var path = Path.Combine(directory, stem + ".db");
+                try
+                {
+                    File.Move(temporary, path);
+                    return path;
+                }
+                catch (IOException) when (File.Exists(path))
+                {
+                    if (new FileInfo(path).Length == content.Length &&
+                        (await File.ReadAllBytesAsync(path, ct)).SequenceEqual(content))
+                        return path;
+                }
+            }
+        }
+        finally
+        {
+            File.Delete(temporary);
+        }
     }
 
     private static string CopyOptionalBackground(string? bgPath, string folder, List<string> warnings)

@@ -124,16 +124,17 @@
 
             <TextBlock Text="{Binding OutputHint}" FontSize="11" Foreground="#94a3b8" TextWrapping="Wrap" />
 
-            <Grid ColumnDefinitions="*,*">
-              <StackPanel Grid.Column="0" Margin="0,0,6,0" Spacing="3">
-                <TextBlock Text="Rate (e.g. 1, 1.15)" FontSize="11.5" Foreground="#94a3b8" />
-                <TextBox Text="{Binding RateText}" />
+            <StackPanel Spacing="4">
+              <CheckBox Content="Remove mini LNs" IsChecked="{Binding RemoveMiniHolds}" FontSize="12" />
+              <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding RemoveMiniHolds}">
+                <TextBlock Text="Minimum LN length (ms)" FontSize="11.5" Foreground="#94a3b8" VerticalAlignment="Center" />
+                <TextBox Width="70" Text="{Binding MinimumHoldText}" />
               </StackPanel>
-              <CheckBox Grid.Column="1" Content="Change pitch" IsChecked="{Binding Pitch}"
-                        VerticalAlignment="Bottom" Margin="6,0,0,4" FontSize="12" />
-            </Grid>
+              <TextBlock Text="Shorter holds become taps at their original start time."
+                         IsVisible="{Binding RemoveMiniHolds}" FontSize="11" Foreground="#94a3b8" TextWrapping="Wrap" />
+            </StackPanel>
 
-            <Grid ColumnDefinitions="*,*">
+            <Grid ColumnDefinitions="*,*" IsVisible="{Binding IsSmToOsu}">
               <StackPanel Grid.Column="0" Margin="0,0,6,0" Spacing="3">
                 <TextBlock Text="osu! OD" FontSize="11.5" Foreground="#94a3b8" />
                 <TextBox Text="{Binding OdText}" />
@@ -159,7 +160,7 @@
                 <TextBox IsVisible="{Binding IsCustomMsdTemplate}" Text="{Binding MsdCustomTemplate}"
                          Watermark="{}{diff} [{msd} MSD]" />
                 <TextBlock Text="{Binding MsdNamePreview}" FontSize="11" Foreground="#94a3b8" TextWrapping="Wrap" />
-                <TextBlock Text="4K only. Other key counts export without MSD. {diff} includes the conversion rate."
+                <TextBlock Text="4K only. Other key counts export without MSD."
                            FontSize="11" Foreground="#94a3b8" TextWrapping="Wrap" />
               </StackPanel>
             </StackPanel>
@@ -237,10 +238,13 @@
               <StackPanel Grid.Column="0">
                 <TextBlock Text="{Binding ResultTitle}" Foreground="#ecfdf5" FontWeight="Bold" FontSize="12" />
                 <TextBlock Text="{Binding ResultSubtitle}" Foreground="#94a3b8" FontSize="11" TextTrimming="CharacterEllipsis" />
+                <Button Classes="tab" Content="Collection files ↗" HorizontalAlignment="Left" Padding="0,5"
+                        IsVisible="{Binding HasCollectionFiles}" Command="{Binding ShowCollectionFilesCommand}"
+                        ToolTip.Tip="Open the folder with the pack's .db file for Piotrekol's Collection Manager." />
               </StackPanel>
               <Button Grid.Column="1" Content="{Binding ResultOpenLabel}" Background="#1b4332" Foreground="White"
                       CornerRadius="{StaticResource RadiusPill}" Padding="10,5" Margin="6,0,4,0"
-                      Command="{Binding OpenOutputFolderCommand}" />
+                      IsEnabled="{Binding IsResultOpenEnabled}" Command="{Binding OpenOutputFolderCommand}" />
               <Button Grid.Column="2" Classes="tab" Content="×" Command="{Binding DismissResultCardCommand}" />
             </Grid>
           </Border>

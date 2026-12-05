@@ -11,7 +11,7 @@ public sealed class ConverterStateTests
     {
         SmToOsu = new ConverterProfile
         {
-            SourcePath = "stepmania-source", OutputPath = "downloads", FilterText = "song", RateText = "1.2",
+            SourcePath = "stepmania-source", OutputPath = "downloads", FilterText = "song", MinimumHoldText = "120",
             Catalog = new()
             {
                 new(new ConversionCatalogEntry { Path = "song.sm", Title = "song" }, true),
@@ -33,19 +33,19 @@ public sealed class ConverterStateTests
         Assert.Equal("sm-pack", vm.OutputPath);
         Assert.Empty(vm.VisibleItems);
         vm.OutputPath = "another-sm-pack";
-        vm.RateText = "0.9";
+        vm.MinimumHoldText = "90";
         vm.Direction = ConversionDirection.SmToOsu;
         Assert.Equal("stepmania-source", vm.SourcePath);
         Assert.Equal("downloads", vm.OutputPath);
         Assert.Equal("song", vm.FilterText);
-        Assert.Equal("1.2", vm.RateText);
+        Assert.Equal("120", vm.MinimumHoldText);
         Assert.False(Assert.Single(vm.VisibleItems).IsSelected);
         vm.FilterText = "";
         Assert.Equal(2, vm.VisibleItems.Count);
         Assert.Equal(0, vm.SelectedCount);
         vm.Direction = ConversionDirection.OsuToSm;
         Assert.Equal("another-sm-pack", vm.OutputPath);
-        Assert.Equal("0.9", vm.RateText);
+        Assert.Equal("90", vm.MinimumHoldText);
     }
 
     [Fact]

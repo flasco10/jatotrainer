@@ -81,6 +81,53 @@ public static class OsuImport
         }
     }
 
+    /// <summary>Hands osu! a disposable copy so its importer can consume it without removing the export.</summary>
+    public static bool SendPackCopy(string path, string? songsDir, bool useFileAssociation = false)
+    {
+        string? stagingFolder = null;
+        try
+        {
+            // If the export is already in Songs, osu! can consume that same queued file.
+            var stagedPath = Path.GetFullPath(path);
+            if (string.IsNullOrEmpty(songsDir) || !OsuFile.IsWithinDirectory(Path.GetFullPath(songsDir), stagedPath))
+            {
+                var outbox = Path.Combine(OutboxDir, "packs");
+                Directory.CreateDirectory(outbox);
+                foreach (var old in Directory.EnumerateDirectories(outbox))
+                {
+                    if (!Guid.TryParseExact(Path.GetFileName(old), "N", out _)) continue;
+                    try
+                    {
+                        if (Directory.GetLastWriteTimeUtc(old) < DateTime.UtcNow.AddDays(-2))
+                            Directory.Delete(old, recursive: true);
+                    }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
+                }
+                stagingFolder = Path.Combine(outbox, Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(stagingFolder);
+                stagedPath = Path.Combine(stagingFolder, Path.GetFileName(path));
+                File.Copy(path, stagedPath);
+            }
+
+            if (Send(stagedPath, songsDir)) return true;
+            if (useFileAssociation &&
+                Process.Start(new ProcessStartInfo(stagedPath) { UseShellExecute = true }) is not null)
+                return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+        }
+
+        if (stagingFolder is not null)
+        {
+            try { Directory.Delete(stagingFolder, recursive: true); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+        return false;
+    }
+
     /// <summary>True when osu!stable (not lazer, which is also "osu!") is running from the folder next to Songs.</summary>
     public static bool IsStableRunning(string? songsDir)
     {

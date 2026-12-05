@@ -106,12 +106,16 @@ Converts between osu!mania and StepMania (`.sm`, `.ssc`), one chart or a whole f
 
 Each direction remembers its own source, scanned charts, checked selections, filter, destination and conversion options. These settings survive restarts and app updates in the existing user settings file.
 
-- **.sm / .ssc → .osz:** defaults to Downloads. After export, **Open in osu!** imports the generated packages.
+- **.sm / .ssc → .osz:** select a StepMania pack laid out as `Pack/Song/chart.ssc` (or a Songs folder containing several packs). Each pack exports as one flat `.osz` with the selected charts and their individual audio and artwork. **Open in osu!** sends the archive to osu!stable for import into Songs. Repeat exports with the same contents reuse the existing archive.
 - **.osu → .ssc:** choose a StepMania pack folder; each beatmap set is exported into its own song folder with its assets. **Follow osu!** adds the mania chart selected in osu!stable through a beatmap card at the bottom of the list. Uncheck **Include chart** to convert only the manually selected entries. The card slides in and out when switching direction.
 
 For **.sm / .ssc → .osz**, **Add MSD to difficulty name** rates 4K charts with a bundled Etterna calculator. Choose **0.72.3** (default), **0.73.0**, or **0.75.0**. The 0.75.0 option shows a warning that it is not recommended for chordjack. Other key counts export without MSD and show a warning.
 
-Choose **Prefix**, **Suffix**, or **Custom template** to place the rating. Templates use `{msd}` for the rating to two decimal places and `{diff}` for the original difficulty name, including any conversion rate. For example, `{diff} [{msd} MSD]` produces `Hard x1.2 [24.56 MSD]`. Calculator, placement and template choices are saved with the converter settings. MSD reflects the exported note timings at the selected rate.
+For the pack collection, import the `.osz` in osu!stable first. Then open [Piotrekol's Collection Manager](https://github.com/Piotrekol/CollectionManager), load your existing osu! collections, and use **File → Open → Collection (.db/.osdb)** to add the exported pack's `.db`. Save the combined collections to osu! with the game closed. **Collection files** opens the folder that contains the sidecar. The collection uses the hashes of the exported difficulties, so import the matching archive and collection file together.
+
+Choose **Prefix**, **Suffix**, or **Custom template** to place the rating. Templates use `{msd}` for the rating to two decimal places and `{diff}` for the original difficulty name. For example, `{diff} [{msd} MSD]` produces `Hard [24.56 MSD]`.
+
+Both converter directions export at 1.0×. OD and HP are available for osu!mania output. Enable **Remove mini LNs** to turn holds shorter than the entered millisecond threshold into taps at their original start times. The setting starts off, with 50 ms prefilled, and is saved separately for each direction.
 
 **Include external attachments within pack** and **Allow gameplay approximations** are enabled by default. This update applies the new defaults once to existing converter profiles; subsequent changes remain saved. The SM Meter control has been removed, and exported StepMania charts use the converter's standard meter value.
 

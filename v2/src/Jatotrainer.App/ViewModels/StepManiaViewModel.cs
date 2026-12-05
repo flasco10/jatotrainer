@@ -49,6 +49,9 @@ public sealed partial class StepManiaViewModel : ObservableObject
     private string? _lastOutputFolder;
     private ConversionDirection _resultDirection;
     private List<string> _resultPaths = new();
+    private readonly HashSet<string> _sentPackages = new(StringComparer.OrdinalIgnoreCase);
+    public bool HasCollectionFiles { get; private set; }
+    public bool IsResultOpenEnabled => !IsBusy && (_resultDirection != ConversionDirection.SmToOsu || _resultPaths.Any(path => !_sentPackages.Contains(path)));
     private ConverterPreferences _preferences = new();
     private Action? _savePreferences;
     private bool _restoring;
@@ -137,8 +140,8 @@ public sealed partial class StepManiaViewModel : ObservableObject
         profile.SourcePath = SourcePath;
         profile.OutputPath = OutputPath;
         profile.FilterText = FilterText;
-        profile.RateText = RateText;
-        profile.Pitch = Pitch;
+        profile.RemoveMiniHolds = RemoveMiniHolds;
+        profile.MinimumHoldText = MinimumHoldText;
         profile.OdText = OdText;
         profile.HpText = HpText;
         profile.StrictSync = StrictSync;
@@ -159,8 +162,8 @@ public sealed partial class StepManiaViewModel : ObservableObject
             _allItems.Add(new ConversionCatalogItem(item.Entry, OnSelectionCountChanged, item.IsSelected));
         SourcePath = p.SourcePath;
         OutputPath = p.OutputPath;
-        RateText = p.RateText;
-        Pitch = p.Pitch;
+        RemoveMiniHolds = p.RemoveMiniHolds;
+        MinimumHoldText = p.MinimumHoldText;
         OdText = p.OdText;
         HpText = p.HpText;
         StrictSync = p.StrictSync;
@@ -189,7 +192,7 @@ public sealed partial class StepManiaViewModel : ObservableObject
     {
         base.OnPropertyChanged(e);
         if (e.PropertyName is nameof(SourcePath) or nameof(OutputPath) or nameof(FilterText)
-            or nameof(RateText) or nameof(Pitch) or nameof(OdText) or nameof(HpText)
+            or nameof(RemoveMiniHolds) or nameof(MinimumHoldText) or nameof(OdText) or nameof(HpText)
             or nameof(StrictSync) or nameof(Approximate)
             or nameof(IncludeMsd) or nameof(MsdVersion) or nameof(MsdPlacement) or nameof(MsdCustomTemplate)
             or nameof(IncludeExternalAssets) or nameof(FollowOsu) or nameof(IncludeFollowedChart))
@@ -285,8 +288,8 @@ public sealed partial class StepManiaViewModel : ObservableObject
     [ObservableProperty] private string _outputPath = "";
     [ObservableProperty] private string _filterText = "";
 
-    [ObservableProperty] private string _rateText = "1";
-    [ObservableProperty] private bool _pitch = true;
+    [ObservableProperty] private bool _removeMiniHolds;
+    [ObservableProperty] private string _minimumHoldText = "50";
     [ObservableProperty] private string _odText = "8";
     [ObservableProperty] private string _hpText = "5";
     [ObservableProperty] private bool _strictSync = true;
@@ -352,6 +355,7 @@ public sealed partial class StepManiaViewModel : ObservableObject
 
     partial void OnIsBusyChanged(bool value)
     {
+        OnPropertyChanged(nameof(IsResultOpenEnabled));
         OnPropertyChanged(nameof(ConvertButtonLabel));
         ConvertSelectedCommand.NotifyCanExecuteChanged();
         ScanSourceCommand.NotifyCanExecuteChanged();
@@ -513,16 +517,21 @@ public sealed partial class StepManiaViewModel : ObservableObject
         if (selected.Count == 0)
             return;
 
-        if (!double.TryParse(RateText.Trim().TrimEnd('x', 'X'), NumberStyles.Float, CultureInfo.InvariantCulture, out var rate))
+        var od = 8.0;
+        var hp = 5.0;
+        if (IsSmToOsu && (!double.TryParse(OdText.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out od) ||
+                         !double.TryParse(HpText.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out hp)))
         {
-            StatusText = "Enter a valid numeric rate (e.g. 1, 1.15, 0.9).";
+            StatusText = "OD and HP must be numbers between 0 and 10.";
             PresentConversionFailure(new[] { StatusText });
             return;
         }
-        if (!double.TryParse(OdText.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var od) ||
-            !double.TryParse(HpText.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var hp))
+
+        var minimumHoldMs = 0;
+        if (RemoveMiniHolds && (!int.TryParse(MinimumHoldText, NumberStyles.Integer, CultureInfo.InvariantCulture, out minimumHoldMs) ||
+                                minimumHoldMs is < 1 or > 1000))
         {
-            StatusText = "OD and HP must be numbers between 0 and 10.";
+            StatusText = "Enter a minimum LN length from 1 to 1000 ms.";
             PresentConversionFailure(new[] { StatusText });
             return;
         }
@@ -548,8 +557,7 @@ public sealed partial class StepManiaViewModel : ObservableObject
                 Entries = selected,
                 OutputDir = OutputPath,
                 Direction = Direction,
-                Rate = Math.Abs(rate - 1.0) <= 1e-9 ? 1.0 : rate,
-                Pitch = Pitch,
+                MinimumHoldMs = minimumHoldMs,
                 Od = od,
                 Hp = hp,
                 StrictSync = StrictSync,
@@ -589,6 +597,9 @@ public sealed partial class StepManiaViewModel : ObservableObject
             _lastOutputFolder = req.OutputDir;
             _resultDirection = req.Direction;
             _resultPaths = result.OutputPaths.ToList();
+            HasCollectionFiles = result.CollectionPaths.Count > 0;
+            OnPropertyChanged(nameof(HasCollectionFiles));
+            OnPropertyChanged(nameof(IsResultOpenEnabled));
             OnPropertyChanged(nameof(ResultOpenLabel));
             ProgressValue = 1.0;
             ProgressLabel = result.Failures.Count > 0 ? "Conversion finished with errors · 100%" : "Conversion finished · 100%";
@@ -602,10 +613,13 @@ public sealed partial class StepManiaViewModel : ObservableObject
                 // Exported .osz packages go straight to a running osu!stable (it imports each one at once).
                 if (IsSmToOsu && SendToOsu && result.Failures.Count == 0 && OsuImport.IsStableRunning(_songsDir))
                 {
-                    var sent = result.OutputPaths.Count(p => p.EndsWith(".osz", StringComparison.OrdinalIgnoreCase)
-                                                             && OsuImport.Send(p, _songsDir));
-                    if (sent > 0)
-                        ResultSubtitle = $"Sent {sent} package{(sent == 1 ? "" : "s")} to osu!";
+                    var songs = _songsDir;
+                    var candidates = result.NewPackages.Where(p => !_sentPackages.Contains(p)).ToList();
+                    var sent = await Task.Run(() => candidates.Where(p => OsuImport.SendPackCopy(p, songs)).ToList());
+                    foreach (var path in sent) _sentPackages.Add(path);
+                    OnPropertyChanged(nameof(IsResultOpenEnabled));
+                    if (sent.Count > 0)
+                        ResultSubtitle = $"Sent {sent.Count} package{(sent.Count == 1 ? "" : "s")} to osu!";
                 }
                 ShowResultCard = true;
                 if (IsSmToOsu && string.Equals(OutputPath, _songsDir, StringComparison.OrdinalIgnoreCase))
@@ -664,24 +678,37 @@ public sealed partial class StepManiaViewModel : ObservableObject
     private void DismissConversionWarning() => ShowConversionWarning = false;
 
     [RelayCommand]
-    private void OpenOutputFolder()
+    private async Task OpenOutputFolderAsync()
     {
         if (_resultDirection == ConversionDirection.SmToOsu)
         {
-            var sent = 0;
-            foreach (var path in _resultPaths.Where(File.Exists))
+            IsBusy = true;
+            try
             {
-                if (OsuImport.Send(path, _songsDir)) { sent++; continue; }
-                try
-                {
-                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });
-                    sent++;
-                }
-                catch { }
+                var candidates = _resultPaths.Where(path => !_sentPackages.Contains(path) && File.Exists(path)).ToList();
+                var songs = _songsDir;
+                var sent = await Task.Run(() => candidates
+                    .Where(path => OsuImport.SendPackCopy(path, songs, useFileAssociation: true)).ToList());
+                foreach (var path in sent) _sentPackages.Add(path);
+                StatusText = sent.Count > 0
+                    ? $"Opened {sent.Count} package(s) in osu!."
+                    : "Could not open osu!. Check your osu! folder or .osz file association.";
             }
-            StatusText = sent > 0 ? $"Opened {sent} package(s) in osu!." : "Could not open osu!. Check your osu! folder or .osz file association.";
+            finally
+            {
+                IsBusy = false;
+            }
         }
         else if (!ShellHelper.OpenFolder(_lastOutputFolder))
+            StatusText = "The export folder is no longer available.";
+    }
+
+    [RelayCommand]
+    private void ShowCollectionFiles()
+    {
+        if (ShellHelper.OpenFolder(_lastOutputFolder))
+            StatusText = "In Collection Manager, load your osu! collection and open the pack's .db file.";
+        else
             StatusText = "The export folder is no longer available.";
     }
 
