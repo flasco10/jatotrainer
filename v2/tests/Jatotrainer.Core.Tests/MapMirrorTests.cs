@@ -39,6 +39,27 @@ public sealed class MapMirrorTests
     }
 
     [Fact]
+    public void SeveralSectionsMirrorEachPartOnceAndNameThemInOrder()
+    {
+        string[] lines =
+        [
+            "64,192,60000,1,0,0:0:0:0:",  // in neither section
+            "64,192,97000,1,0,0:0:0:0:",  // in both (overlap): moves once
+            "64,192,150000,1,0,0:0:0:0:", // between the sections
+            "64,192,200000,1,0,0:0:0:0:", // in the later section
+        ];
+        MirrorSection[] sections = [new(180_000, 210_000), new(90_000, 120_000), new(95_000, 100_000)];
+        var result = MapMirror.MirrorObjects(lines, 4, sections);
+        Assert.Equal(new[] { 0, 3, 0, 3 }, result.Select(l => Col(l, 4)));
+        Assert.Equal("Mirror 1:30-2:00, 1:35-1:40, 3:00-3:30", new MirrorRange(sections).Tag);
+        Assert.Throws<ArgumentException>(() => MapMirror.MirrorObjects(lines, 4, [new MirrorSection(2000, 1000)]));
+
+        MirrorSection[] named = [new(180_000, 210_000, " Song B "), new(90_000, 120_000, "Song A"), new(95_000, 100_000, "  ")];
+        Assert.Equal("Mirror Song A, 1:35-1:40, Song B", new MirrorRange(named).Tag);  // blank name falls back to times
+        Assert.Equal("Song B (3:00-3:30)", named[0].ChipText);
+    }
+
+    [Fact]
     public void HoldRunningIntoAMirroredNoteIsShortenedOrTurnedIntoATap()
     {
         string[] lines =

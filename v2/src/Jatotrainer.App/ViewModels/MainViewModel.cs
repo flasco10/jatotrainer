@@ -342,6 +342,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _selectedLaneScope = "Whole map";
     [ObservableProperty] private string _mirrorStartText = "";
     [ObservableProperty] private string _mirrorEndText = "";
+    /// <summary>Optional name for the typed section, shown in the difficulty name instead of its times.</summary>
+    [ObservableProperty] private string _mirrorSectionName = "";
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CompactOdText))] private double _compactOd = 8.0;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CompactHpText))] private double _compactHp = 5.0;
@@ -446,10 +448,42 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             if (!IsMirrorActive || Lanes.Order is not { } order) return null;
             if (!IsMirrorSection) return new MirrorRange(Order: order);
-            var start = SectionCutter.ParseTime(MirrorStartText);
-            var end = SectionCutter.ParseTime(MirrorEndText);
-            return start is not null && end > start ? new MirrorRange(start, end, order) : null;
+            var typedEmpty = string.IsNullOrWhiteSpace(MirrorStartText) && string.IsNullOrWhiteSpace(MirrorEndText);
+            var typed = TypedMirrorSection();
+            if (!typedEmpty && typed is null) return null;  // a half-typed section must not be silently dropped
+            var sections = MirrorSections.Concat(typed is { } t ? [t] : []).Distinct().ToList();
+            return sections.Count > 0 ? new MirrorRange(sections, order) : null;
         }
+    }
+
+    /// <summary>Sections added with Add; the one still in the start/end boxes counts too.</summary>
+    public ObservableCollection<MirrorSection> MirrorSections { get; } = new();
+
+    private MirrorSection? TypedMirrorSection()
+    {
+        var start = SectionCutter.ParseTime(MirrorStartText);
+        var end = SectionCutter.ParseTime(MirrorEndText);
+        var name = MirrorSectionName.Trim();
+        return start is { } s && end is { } e && e > s ? new MirrorSection(s, e, name.Length > 0 ? name : null) : null;
+    }
+
+    [RelayCommand]
+    private void AddMirrorSection()
+    {
+        if (TypedMirrorSection() is not { } section) return;
+        if (!MirrorSections.Contains(section))
+            MirrorSections.Add(section);
+        MirrorStartText = "";
+        MirrorEndText = "";
+        MirrorSectionName = "";
+        OnMirrorChanged();
+    }
+
+    [RelayCommand]
+    private void RemoveMirrorSection(MirrorSection section)
+    {
+        MirrorSections.Remove(section);
+        OnMirrorChanged();
     }
 
     // "Different random per rate": each rate gets its own order, kept until the lanes change or Reroll is pressed.
@@ -472,12 +506,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public string MirrorHint => !IsMirrorActive || !Lanes.IsValid ? ""
         : !IsMirrorSection ? (IsRandomPerRate ? "Every rate gets its own random order; the names show each one. 1× speed is allowed."
             : "Read left to right as the new lanes: each digit is the column that lane plays. 1× speed is allowed.")
-        : CurrentMirror is null ? "Type the section like 1:05 – 1:30 (times on the original map), or take it from the preview."
-        : "Only notes starting in this range move; holds that would run into a moved note are shortened.";
+        : CurrentMirror is null ? "Type the section like 1:05 – 1:30 (times on the original map), or take it from the preview. Press Add to change more than one part."
+        : "Only notes starting in these sections move; holds that would run into a moved note are shortened. Press Add to keep a section and type another.";
 
     partial void OnSelectedLaneScopeChanged(string value) => OnMirrorChanged();
     partial void OnMirrorStartTextChanged(string value) => OnMirrorChanged();
     partial void OnMirrorEndTextChanged(string value) => OnMirrorChanged();
+    partial void OnMirrorSectionNameChanged(string value) => OnMirrorChanged();
 
     private void OnMirrorChanged()
     {

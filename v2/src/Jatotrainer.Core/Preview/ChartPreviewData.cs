@@ -145,7 +145,7 @@ public static class ChartPreviewBuilder
         IReadOnlyList<string> hitLines = doc.GetSection("HitObjects");
 
         if (lanes is not null)  // before LN and rate, like the rate builder: section times are on the original map
-            hitLines = MapMirror.MirrorObjects(hitLines, keys, lanes.StartMs, lanes.EndMs, lanes.Order);
+            hitLines = MapMirror.MirrorObjects(hitLines, keys, lanes.Sections, lanes.Order);
 
         if (lnMode != LnMode.Off)
             hitLines = LnTransformer.TransformHitObjects(hitLines, timingLines, keys, lnMode, lnDensity, lnGap, doc.GetSection("Events"));

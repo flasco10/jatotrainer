@@ -418,7 +418,7 @@ public static partial class RateBuilder
             {
                 if (mirror is not null)  // before LN and rate scaling: its section times are on the original map
                 {
-                    var mirrored = MapMirror.MirrorObjects(section.Lines, (int)Math.Round(keys), mirror.StartMs, mirror.EndMs, mirror.Order);
+                    var mirrored = MapMirror.MirrorObjects(section.Lines, (int)Math.Round(keys), mirror.Sections, mirror.Order);
                     section.Lines.Clear();
                     section.Lines.AddRange(mirrored);
                 }

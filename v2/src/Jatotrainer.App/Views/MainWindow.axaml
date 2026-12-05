@@ -3,6 +3,7 @@
         xmlns:vm="using:Jatotrainer.App.ViewModels"
         xmlns:views="using:Jatotrainer.App.Views"
         xmlns:models="using:Jatotrainer.Core.Models"
+        xmlns:transform="using:Jatotrainer.Core.Transform"
         x:Class="Jatotrainer.App.Views.MainWindow"
         x:DataType="vm:MainViewModel"
         Title="jatotrainer"
@@ -373,6 +374,26 @@
                               ToolTip.Tip="Use the start and end set in the preview's section row" />
                     </StackPanel>
                   </WrapPanel>
+                  <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsMirrorSection}">
+                    <TextBox Classes="cardfield" Text="{Binding MirrorSectionName}" Width="200" Watermark="Name (optional)"
+                             ToolTip.Tip="Shown in the difficulty name instead of the times, e.g. the song's title in a dan" />
+                    <Button Classes="subtle" Content="Add" Padding="10,4" Command="{Binding AddMirrorSectionCommand}"
+                            ToolTip.Tip="Keep this section and type another one" />
+                  </StackPanel>
+                  <ItemsControl ItemsSource="{Binding MirrorSections}" IsVisible="{Binding IsMirrorSection}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <WrapPanel Orientation="Horizontal" />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="transform:MirrorSection">
+                        <Button Classes="chip selected" Margin="0,0,6,6" Width="NaN" Padding="10,0" Content="{Binding ChipText, StringFormat='{}{0}  ✕'}"
+                                Command="{Binding $parent[ItemsControl].((vm:MainViewModel)DataContext).RemoveMirrorSectionCommand}"
+                                CommandParameter="{Binding}" ToolTip.Tip="Remove this section" />
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
                   <CheckBox Content="Different random per rate" IsChecked="{Binding Lanes.RandomPerRate}"
                             IsVisible="{Binding Lanes.IsRandomChoice}"
                             ToolTip.Tip="Each rate gets its own random order instead of sharing the one above" />

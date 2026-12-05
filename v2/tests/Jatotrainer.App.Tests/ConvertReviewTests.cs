@@ -112,6 +112,22 @@ public sealed class ConvertReviewTests
             Assert.All(vm.ReviewItems, i => Assert.Contains("Mirror 1:30-2:00", i.Title));  // the real diff name keeps its tag
             Assert.Contains(vm.ReviewChips, c => c.Strong && c.Text.Contains("Mirror 1:30-2:00"));
             Assert.DoesNotContain(vm.ReviewChips, c => c.Text.StartsWith("LN"));
+
+            vm.CancelReviewCommand.Execute(null);
+            vm.AddMirrorSectionCommand.Execute(null);  // keep 1:30-2:00, then type a second part
+            Assert.Equal("", vm.MirrorStartText);
+            Assert.True(vm.CreateRatesCommand.CanExecute(null));
+            vm.MirrorStartText = "3:00";
+            Assert.False(vm.CreateRatesCommand.CanExecute(null));  // half-typed second section
+            vm.MirrorEndText = "3:30";
+            Assert.Equal("Mirror 1:30-2:00, 3:00-3:30", vm.CurrentMirror?.Tag);
+            vm.MirrorSectionName = "Second song";
+            Assert.Equal("Mirror 1:30-2:00, Second song", vm.CurrentMirror?.Tag);
+            vm.RemoveMirrorSectionCommand.Execute(vm.MirrorSections[0]);
+            Assert.Equal("Mirror Second song", vm.CurrentMirror?.Tag);
+            vm.AddMirrorSectionCommand.Execute(null);
+            Assert.Equal("", vm.MirrorSectionName);
+            Assert.Equal("Second song (3:00-3:30)", vm.MirrorSections.Single().ChipText);
             if (Environment.GetEnvironmentVariable("JATO_MIRROR_SCREENSHOT") is { Length: > 0 } shot)
             {
                 await Task.Delay(120);
