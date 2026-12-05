@@ -318,7 +318,9 @@
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="vm:RateChipItem">
                         <Button Classes="chip" Classes.selected="{Binding IsSelected}"
-                                Content="{Binding RateText}" Command="{Binding ToggleCommand}" Margin="0,0,6,6" />
+                                Content="{Binding RateText}" Command="{Binding ToggleCommand}" Margin="0,0,6,6"
+                                IsEnabled="{Binding IsAvailable}"
+                                ToolTip.Tip="1x needs LN, a lane change, or a fixed OD/HP: otherwise it would just copy the map" />
                       </DataTemplate>
                     </ItemsControl.ItemTemplate>
                   </ItemsControl>
@@ -348,8 +350,6 @@
                                 IsVisible="{Binding IsLnToNotes}" />
                       <ComboBox Width="135" ItemsSource="{Binding LnGapOptions}" SelectedItem="{Binding SelectedLnGapOption}"
                                 IsVisible="{Binding IsNotesToLn}" />
-                      <Button Classes="chip" Classes.selected="{Binding Is1xSelected}" Width="80"
-                              Content="1× speed" Command="{Binding Toggle1xSpeedCommand}" />
                     </StackPanel>
                   </StackPanel>
                   <TextBlock Text="{Binding LnHintText}" Foreground="#8992a6" FontSize="11" TextWrapping="Wrap"
@@ -372,8 +372,6 @@
                       <Button Classes="subtle" Content="From preview" Padding="10,4" Command="{Binding UsePreviewSectionCommand}"
                               ToolTip.Tip="Use the start and end set in the preview's section row" />
                     </StackPanel>
-                    <Button Classes="chip" Classes.selected="{Binding Is1xSelected}" Width="80" Margin="0,0,0,4"
-                            Content="1× speed" Command="{Binding Toggle1xSpeedCommand}" />
                   </WrapPanel>
                   <CheckBox Content="Different random per rate" IsChecked="{Binding Lanes.RandomPerRate}"
                             IsVisible="{Binding Lanes.IsRandomChoice}"

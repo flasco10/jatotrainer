@@ -383,7 +383,7 @@ public sealed class RateGenerator
         var rates = request.Rates.Distinct().ToList();
         MirrorRange? MirrorFor(double rate) => request.MirrorByRate?.GetValueOrDefault(rate) ?? request.Mirror;
         foreach (var rate in rates)
-            RateBuilder.ValidateRate(rate, allowOriginal: lnActive || MirrorFor(rate) is not null);
+            RateBuilder.ValidateRate(rate, allowOriginal: lnActive || MirrorFor(rate) is not null || request.OdOverride is not null || request.HpOverride is not null);
 
         var hasScaledRate = rates.Any(r => Math.Abs(r - 1.0) >= 1e-9);
         var events = doc.GetSection("Events");

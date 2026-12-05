@@ -53,6 +53,10 @@ public sealed partial class RateChipItem : ObservableObject
     [ObservableProperty]
     private bool _isSelected;
 
+    /// <summary>False for the 1x chip while nothing changes the chart (no LN, mirror or fixed OD/HP).</summary>
+    [ObservableProperty]
+    private bool _isAvailable = true;
+
     [RelayCommand]
     private void Toggle() => _toggle(RateValue);
 }
@@ -113,7 +117,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         SyncBuildersContext();
 
         QuickChips = RateBuilder.QuickRates
-            .Select(r => new RateChipItem(double.Parse(r, CultureInfo.InvariantCulture), ToggleRate))
+            .Select(r => double.Parse(r, CultureInfo.InvariantCulture))
+            .Append(1.0)
+            .Order()
+            .Select(r => new RateChipItem(r, ToggleRate))
             .ToList();
 
         CompactChips = Enumerable.Range(0, 13)
@@ -224,7 +231,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var includeBase = IsMsdEnabled && IncludeBaseMsd;
         var baseFormat = BaseMsdFormat;
         string key;
-        try { var info = new FileInfo(path); key = $"{path}|{info.LastWriteTimeUtc.Ticks}|{info.Length}|{version}|{format}|{RatesText}|{lnMode}|{density}|{gap}|{FixedOdText}|{FixedOdEnabled}|{ScaleOdEnabled}|{includeBase}|{baseFormat}|{mirror}"; }
+        try { var info = new FileInfo(path); key = $"{path}|{info.LastWriteTimeUtc.Ticks}|{info.Length}|{version}|{format}|{RatesText}|{lnMode}|{density}|{gap}|{FixedOdText}|{FixedOdEnabled}|{FixedHpText}|{FixedHpEnabled}|{ScaleOdEnabled}|{includeBase}|{baseFormat}|{mirror}"; }
         catch { key = path + "|missing|" + version; }
         if (_msdDisplayKey == key) return;
         _msdDisplayKey = key;
@@ -235,6 +242,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var scaleOd = ScaleOdEnabled;
         double? od;
         try { od = ParseOdOverride(); } catch { od = null; }
+        double? hp;
+        try { hp = ParseHpOverride(); } catch { hp = null; }
         try
         {
             var display = await Task.Run(() =>
@@ -242,8 +251,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 var document = OsuFile.Parse(path);
                 var msd = OsuMsd.Calculate(document, version);
                 var names = enabled ? rates.Select((r, i) => (Rate: r, Mirror: mirrors[i]))
-                    .Where(x => Math.Abs(x.Rate - 1) > 1e-9 || lnMode != LnMode.Off || x.Mirror is not null)
-                    .Select(x => RateBuilder.BuildRate(document, x.Rate, format, scaleOd, odOverride: od,
+                    .Where(x => Math.Abs(x.Rate - 1) > 1e-9 || lnMode != LnMode.Off || x.Mirror is not null || od is not null || hp is not null)
+                    .Select(x => RateBuilder.BuildRate(document, x.Rate, format, scaleOd, odOverride: od, hpOverride: hp,
                         lnMode: lnMode, lnDensity: density, lnGap: gap, msdVersion: version, mirror: x.Mirror).NewVersion).ToArray() : Array.Empty<string>();
                 if (includeBase)
                 {
@@ -324,7 +333,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _selectedLnDensityOption = "Head only";
     [ObservableProperty] private string _selectedLnGapOption = "1/4 beat";
     [ObservableProperty] private string _lnHintText = "";
-    [ObservableProperty] private bool _is1xSelected;
 
     // Lanes (mirror and other orders): not saved to the config on purpose, so a restart never moves lanes by surprise.
     // Only the list of saved orders persists.
@@ -428,8 +436,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public bool IsNotesToLn => CurrentLnMode == LnMode.NotesToLn;
     public bool IsMirrorActive => Lanes.IsActive;
     public bool IsMirrorSection => IsMirrorActive && SelectedLaneScope == "Section";
-    /// <summary>LN and mirror change the chart, so a 1.0x copy is worth making.</summary>
-    public bool AllowOriginalRate => IsLnActive || IsMirrorActive;
+    /// <summary>LN, mirror and fixed OD/HP change the chart, so a 1.0x copy is worth making (e.g. a separate leaderboard).</summary>
+    public bool AllowOriginalRate => IsLnActive || IsMirrorActive || FixedOdEnabled || FixedHpEnabled;
 
     /// <summary>The mirror to apply, or null when it's off or its section isn't valid yet.</summary>
     public MirrorRange? CurrentMirror
@@ -673,6 +681,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     partial void OnScaleOdEnabledChanged(bool value) => RefreshDerivedOptions();
     partial void OnFixedOdEnabledChanged(bool value) => RefreshDerivedOptions();
     partial void OnFixedOdTextChanged(string value) => RefreshDerivedOptions();
+    partial void OnFixedHpEnabledChanged(bool value) => RefreshDerivedOptions();
     partial void OnPitchEnabledChanged(bool value)
     {
         OnPropertyChanged(nameof(CompactPitchLabel));
@@ -866,9 +875,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             ? $"Ignored: {string.Join(", ", ignored)} ({rule}, use a dot for decimals)"
             : "";
 
-        Is1xSelected = rates.Any(r => Math.Abs(r - 1.0) < 1e-9);
         foreach (var chip in QuickChips)
+        {
             chip.IsSelected = rates.Any(r => Math.Abs(r - chip.RateValue) < 1e-9);
+            chip.IsAvailable = AllowOriginalRate || Math.Abs(chip.RateValue - 1.0) > 1e-9;
+        }
         foreach (var chip in CompactChips)
             chip.IsSelected = rates.Any(r => Math.Abs(r - chip.RateValue) < 1e-9);
 
@@ -1335,9 +1346,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             : cur.Append(rate).OrderBy(x => x).ToList();
         RatesText = string.Join(", ", updated.Select(RateBuilder.FormatRate));
     }
-
-    [RelayCommand]
-    private void Toggle1xSpeed() => ToggleRate(1.0);
 
     [RelayCommand]
     private void AddSliderRate()

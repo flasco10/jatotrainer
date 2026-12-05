@@ -330,7 +330,7 @@ public static partial class RateBuilder
         MirrorRange? mirror = null)
     {
         var lnActive = lnMode != LnMode.Off;
-        ValidateRate(rate, allowOriginal: lnActive || mirror is not null);
+        ValidateRate(rate, allowOriginal: lnActive || mirror is not null || odOverride is not null || hpOverride is not null);
         var isOriginalRate = Math.Abs(rate - 1.0) < 1e-9;
 
         var doc = sourceDoc.Clone();

@@ -88,10 +88,14 @@ public sealed class ConvertReviewTests
         window.Show();
         try
         {
+            vm.FixedOdEnabled = false;  // a fixed OD/HP alone also allows 1x
             vm.FormatText = "{diff} ({rate}x)";
             vm.RatesText = "1, 1.2";
             vm.SelectedMap = new BeatmapInfo { Path = Path.Combine(folder, "missing.osu"), Keys = 4, Version = "Hard", Bpm = 200, Od = "8" };
             Assert.Single(Jatotrainer.Core.Transform.RateBuilder.SplitRates(vm.RatesText, vm.AllowOriginalRate).Rates);  // 1x ignored while mirror is off
+            vm.FixedHpEnabled = true;
+            Assert.Equal(2, Jatotrainer.Core.Transform.RateBuilder.SplitRates(vm.RatesText, vm.AllowOriginalRate).Rates.Count);
+            vm.FixedHpEnabled = false;
 
             Assert.True(vm.Lanes.ApplyPreset(Jatotrainer.Core.Transform.LanePreset.Mirror));
             vm.SelectedLaneScope = "Section";
