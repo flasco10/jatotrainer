@@ -100,14 +100,14 @@ Double-click maps to add them (same key count only). Set a rate and a break for 
 
 Same name with a different difficulty name adds another difficulty to the same marathon. If that difficulty already exists, you get an Overwrite button.
 
-## StepMania
+## Convert
 
 Converts between osu!mania and StepMania (`.sm`, `.ssc`), one chart or a whole folder. Anything that doesn't convert exactly shows up in the log.
 
 Each direction remembers its own source, scanned charts, checked selections, filter, destination and conversion options. These settings survive restarts and app updates in the existing user settings file.
 
-- **.sm / .ssc → .osz:** select a StepMania pack laid out as `Pack/Song/chart.ssc` (or a Songs folder containing several packs). Each pack exports as one flat `.osz` with the selected charts and their individual audio and artwork. **Open in osu!** sends the archive to osu!stable for import into Songs. Repeat exports with the same contents reuse the existing archive.
-- **.osu → .ssc:** choose a StepMania pack folder; each beatmap set is exported into its own song folder with its assets. **Follow osu!** adds the mania chart selected in osu!stable through a beatmap card at the bottom of the list. Uncheck **Include chart** to convert only the manually selected entries. The card slides in and out when switching direction.
+- **.sm / .ssc → .osz:** select a StepMania pack laid out as `Pack/Song/chart.ssc` (or a Songs folder containing several packs). Each pack exports as one `.osz` plus a collection file by default. Enable **Export each song separately** for one `.osz` per song. **Open in osu!** sends the archive to osu!stable for import into Songs. Repeat exports with the same contents reuse the existing archive.
+- **.osu → .ssc:** choose a StepMania pack folder; each beatmap set is exported into its own song folder with its assets. The chart list uses the same loaded osu! library as Rates, Pack and Marathon. The **Follow osu!** card shows the chart selected in osu!stable. Click **ADD** on the card to put that difficulty at the top of the list, already checked.
 
 For **.sm / .ssc → .osz**, **Add MSD to difficulty name** rates 4K charts with a bundled Etterna calculator. Choose **0.72.3** (default), **0.73.0**, or **0.75.0**. The 0.75.0 option shows a warning that it is not recommended for chordjack. Other key counts export without MSD and show a warning.
 
@@ -117,11 +117,13 @@ Choose **Prefix**, **Suffix**, or **Custom template** to place the rating. Templ
 
 Both converter directions export at 1.0×. OD and HP are available for osu!mania output. Enable **Remove mini LNs** to turn holds shorter than the entered millisecond threshold into taps at their original start times. The setting starts off, with 50 ms prefilled, and is saved separately for each direction.
 
+When exporting to osu!mania, the converter checks whether BPM changes would alter scroll speed. If so, it lists the affected difficulties and asks whether to keep just their first BPM. **Yes** removes later BPMs and inherited scroll changes from those difficulties. Their editor grid and barlines then follow the first BPM. **No** keeps their converted timing and scroll changes. Either choice preserves note and hold timestamps.
+
 **Include external attachments within pack** and **Allow gameplay approximations** are enabled by default. This update applies the new defaults once to existing converter profiles; subsequent changes remain saved. The SM Meter control has been removed, and exported StepMania charts use the converter's standard meter value.
 
 If an export fails, a warning panel appears above the export button with the error details and relevant recovery advice. Timing-drift failures recommend disabling **Strict sync**; note collisions and unsupported keysounds receive different advice. **Apply suggested options** changes only the recommended options and leaves the retry to you. Successful exports from a partially failed batch remain available.
 
-Use **Rescan** after adding or moving source charts to refresh the saved list.
+**Import…** accepts multiple `.osz` packages in Pack Maker and in osu!mania → StepMania. Imported mania difficulties go to the top of the list and are ready to build or convert.
 
 ![StepMania tab](docs/screenshot-stepmania.png)
 

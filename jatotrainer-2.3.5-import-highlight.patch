@@ -1,0 +1,324 @@
+diff --git a/v2/src/Jatotrainer.App/App.axaml b/v2/src/Jatotrainer.App/App.axaml
+index e240d44..ed63c12 100644
+--- a/v2/src/Jatotrainer.App/App.axaml
++++ b/v2/src/Jatotrainer.App/App.axaml
+@@ -282,6 +282,9 @@
+       <Setter Property="CornerRadius" Value="{StaticResource RadiusCard}" />
+       <Setter Property="Padding" Value="10,8" />
+     </Style>
++    <Style Selector="Border.recentimport">
++      <Setter Property="Background" Value="#193B31" />
++    </Style>
+     <Style Selector="Border.queuecard.selected">
+       <Setter Property="Background" Value="#1a2236" />
+       <Setter Property="BorderBrush" Value="#f5a524" />
+diff --git a/v2/src/Jatotrainer.App/ViewModels/PackViewModel.cs b/v2/src/Jatotrainer.App/ViewModels/PackViewModel.cs
+index f8160eb..07ac259 100644
+--- a/v2/src/Jatotrainer.App/ViewModels/PackViewModel.cs
++++ b/v2/src/Jatotrainer.App/ViewModels/PackViewModel.cs
+@@ -26,6 +26,7 @@ public sealed partial class PackEntryItem : ObservableObject
+         LaneOrderStore? laneStore = null)
+     {
+         Info = info;
++        _isRecentImport = info.IsRecentImport;
+         Lanes = new LanesViewModel(laneStore ?? new LaneOrderStore(), info.Keys, LaneOrder.SpecialColumn(info.Path));
+         Lanes.Changed += onChanged;
+         _moveUp = moveUp;
+@@ -42,6 +43,7 @@ public sealed partial class PackEntryItem : ObservableObject
+     public LanesViewModel Lanes { get; }
+ 
+     [ObservableProperty] private int _index;
++    [ObservableProperty] private bool _isRecentImport;
+     [ObservableProperty] private string _ratesText = "1";
+     [ObservableProperty] private string _diffname;
+     [ObservableProperty] private string _artistOverride;
+@@ -337,6 +339,8 @@ public sealed partial class PackViewModel : ObservableObject
+             _importedMaps.InsertRange(0, imported.Maps);
+ 
+             var queued = Entries.Select(item => item.Info.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
++            foreach (var item in Entries.Where(item => paths.Contains(item.Info.Path)))
++                item.IsRecentImport = true;
+             _addingImports = true;
+             try
+             {
+diff --git a/v2/src/Jatotrainer.App/ViewModels/StepManiaViewModel.cs b/v2/src/Jatotrainer.App/ViewModels/StepManiaViewModel.cs
+index 6ea161e..3b57be3 100644
+--- a/v2/src/Jatotrainer.App/ViewModels/StepManiaViewModel.cs
++++ b/v2/src/Jatotrainer.App/ViewModels/StepManiaViewModel.cs
+@@ -30,6 +30,7 @@ public sealed partial class ConversionCatalogItem : ObservableObject
+     public ConversionCatalogEntry Entry { get; }
+     public bool FromLibrary { get; }
+     public bool Pinned { get; }
++    public bool IsRecentImport { get; init; }
+ 
+     [ObservableProperty] private bool _isSelected;
+ 
+@@ -49,6 +50,7 @@ public sealed partial class ConversionCatalogItem : ObservableObject
+ public sealed partial class StepManiaViewModel : ObservableObject
+ {
+     private readonly List<ConversionCatalogItem> _allItems = new();
++    private readonly HashSet<string> _recentImportPaths = new(StringComparer.OrdinalIgnoreCase);
+     private IReadOnlyList<BeatmapInfo>? _library;
+     private bool _updatingSelection;
+     private string? _songsDir;
+@@ -169,7 +171,10 @@ public sealed partial class StepManiaViewModel : ObservableObject
+         var p = CurrentProfile;
+         _allItems.Clear();
+         foreach (var item in p.Catalog)
+-            _allItems.Add(new ConversionCatalogItem(item.Entry, OnSelectionCountChanged, item.IsSelected, item.FromLibrary, item.Pinned));
++            _allItems.Add(new ConversionCatalogItem(item.Entry, OnSelectionCountChanged, item.IsSelected, item.FromLibrary, item.Pinned)
++            {
++                IsRecentImport = _recentImportPaths.Contains(item.Entry.Path)
++            });
+         MergeLibrary();
+         SourcePath = p.SourcePath;
+         OutputPath = p.OutputPath;
+@@ -230,13 +235,18 @@ public sealed partial class StepManiaViewModel : ObservableObject
+             PinCharts([entry]);
+     }
+ 
+-    private void PinCharts(IReadOnlyList<ConversionCatalogEntry> entries)
++    private void PinCharts(IReadOnlyList<ConversionCatalogEntry> entries, bool fromOsz = false)
+     {
+         if (entries.Count == 0) return;
+         var paths = entries.Select(entry => entry.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
++        if (fromOsz)
++            _recentImportPaths.UnionWith(paths);
+         _allItems.RemoveAll(item => paths.Contains(item.Entry.Path));
+         _allItems.InsertRange(0, entries.Select(entry =>
+-            new ConversionCatalogItem(entry, OnSelectionCountChanged, pinned: true)));
++            new ConversionCatalogItem(entry, OnSelectionCountChanged, pinned: true)
++            {
++                IsRecentImport = _recentImportPaths.Contains(entry.Path)
++            }));
+         FilterText = "";
+         ApplyFilter();
+         OnSelectionCountChanged();
+@@ -490,7 +500,7 @@ public sealed partial class StepManiaViewModel : ObservableObject
+         try
+         {
+             if (await ImportOszHandler() is not { } imported) return;
+-            PinCharts(imported.Maps.Select(OsuEntry).ToList());
++            PinCharts(imported.Maps.Select(OsuEntry).ToList(), fromOsz: true);
+             ProgressLabel = imported.Maps.Count > 0 ? "Ready to convert" : "Choose charts to convert";
+             StatusText = imported.Errors.Count == 0
+                 ? $"Imported {imported.Maps.Count} difficulties."
+diff --git a/v2/src/Jatotrainer.App/Views/PackView.axaml b/v2/src/Jatotrainer.App/Views/PackView.axaml
+index 9bdad62..4473c1e 100644
+--- a/v2/src/Jatotrainer.App/Views/PackView.axaml
++++ b/v2/src/Jatotrainer.App/Views/PackView.axaml
+@@ -73,15 +73,17 @@
+           </ListBox.ItemsPanel>
+           <ListBox.ItemTemplate>
+             <DataTemplate x:DataType="models:BeatmapInfo">
+-              <StackPanel Margin="4,3" Spacing="1">
+-                <TextBlock Text="{Binding ArtistTitle}" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis" />
+-                <Grid ColumnDefinitions="Auto,Auto,*" Margin="0,1,0,0">
+-                  <TextBlock Grid.Column="0" Text="{Binding KeysLabel}" FontSize="10.5" Foreground="#38bdf8" FontWeight="SemiBold" Margin="0,0,6,0" />
+-                  <TextBlock Grid.Column="1" Text="{Binding BpmLabel, StringFormat='{}{0} BPM'}" FontSize="10.5" Foreground="#fde68a" Margin="0,0,6,0" />
+-                  <TextBlock Grid.Column="2" FontSize="10.5" Foreground="#94a3b8" TextTrimming="CharacterEllipsis"
+-                             Text="{Binding DetailLine}" />
+-                </Grid>
+-              </StackPanel>
++              <Border Classes.recentimport="{Binding IsRecentImport}" CornerRadius="6" Padding="4,3">
++                <StackPanel Spacing="1">
++                  <TextBlock Text="{Binding ArtistTitle}" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis" />
++                  <Grid ColumnDefinitions="Auto,Auto,*" Margin="0,1,0,0">
++                    <TextBlock Grid.Column="0" Text="{Binding KeysLabel}" FontSize="10.5" Foreground="#38bdf8" FontWeight="SemiBold" Margin="0,0,6,0" />
++                    <TextBlock Grid.Column="1" Text="{Binding BpmLabel, StringFormat='{}{0} BPM'}" FontSize="10.5" Foreground="#fde68a" Margin="0,0,6,0" />
++                    <TextBlock Grid.Column="2" FontSize="10.5" Foreground="#94a3b8" TextTrimming="CharacterEllipsis"
++                               Text="{Binding DetailLine}" />
++                  </Grid>
++                </StackPanel>
++              </Border>
+             </DataTemplate>
+           </ListBox.ItemTemplate>
+         </ListBox>
+@@ -159,7 +161,7 @@
+             <ItemsControl x:Name="PackQueue" ItemsSource="{Binding Entries}">
+               <ItemsControl.ItemTemplate>
+                 <DataTemplate x:DataType="vm:PackEntryItem">
+-                  <Border Margin="0,0,0,8" Classes="queuecard">
++                  <Border Margin="0,0,0,8" Classes="queuecard" Classes.recentimport="{Binding IsRecentImport}">
+                     <Border.KeyBindings>
+                       <KeyBinding Gesture="Ctrl+Up" Command="{Binding MoveUpCommand}" />
+                       <KeyBinding Gesture="Ctrl+Down" Command="{Binding MoveDownCommand}" />
+diff --git a/v2/src/Jatotrainer.App/Views/StepManiaView.axaml b/v2/src/Jatotrainer.App/Views/StepManiaView.axaml
+index 4087ab8..a5f61bc 100644
+--- a/v2/src/Jatotrainer.App/Views/StepManiaView.axaml
++++ b/v2/src/Jatotrainer.App/Views/StepManiaView.axaml
+@@ -71,13 +71,15 @@
+             </ListBox.ItemsPanel>
+             <ListBox.ItemTemplate>
+               <DataTemplate x:DataType="vm:ConversionCatalogItem">
+-                <Grid ColumnDefinitions="Auto,*" Margin="4,3">
+-                  <CheckBox Grid.Column="0" IsChecked="{Binding IsSelected}" Margin="0,0,10,0" VerticalAlignment="Center" />
+-                  <StackPanel Grid.Column="1" Spacing="1">
+-                    <TextBlock Text="{Binding DisplayTitle}" FontWeight="SemiBold" FontSize="12.5" TextTrimming="CharacterEllipsis" />
+-                    <TextBlock Text="{Binding DisplayMeta}" FontSize="11" Foreground="#94a3b8" TextTrimming="CharacterEllipsis" />
+-                  </StackPanel>
+-                </Grid>
++                <Border Classes.recentimport="{Binding IsRecentImport}" CornerRadius="6" Padding="4,3">
++                  <Grid ColumnDefinitions="Auto,*">
++                    <CheckBox Grid.Column="0" IsChecked="{Binding IsSelected}" Margin="0,0,10,0" VerticalAlignment="Center" />
++                    <StackPanel Grid.Column="1" Spacing="1">
++                      <TextBlock Text="{Binding DisplayTitle}" FontWeight="SemiBold" FontSize="12.5" TextTrimming="CharacterEllipsis" />
++                      <TextBlock Text="{Binding DisplayMeta}" FontSize="11" Foreground="#94a3b8" TextTrimming="CharacterEllipsis" />
++                    </StackPanel>
++                  </Grid>
++                </Border>
+               </DataTemplate>
+             </ListBox.ItemTemplate>
+           </ListBox>
+diff --git a/v2/src/Jatotrainer.Core/Models/Models.cs b/v2/src/Jatotrainer.Core/Models/Models.cs
+index 04462c5..096cbff 100644
+--- a/v2/src/Jatotrainer.Core/Models/Models.cs
++++ b/v2/src/Jatotrainer.Core/Models/Models.cs
+@@ -32,6 +32,7 @@ public enum LnGap
+ public sealed class BeatmapInfo
+ {
+     public bool Generated { get; init; }
++    public bool IsRecentImport { get; init; }
+     public string Path { get; init; } = "";
+     public string Artist { get; init; } = "?";
+     public string Title { get; init; } = "?";
+diff --git a/v2/src/Jatotrainer.Core/Osu/OsuFile.cs b/v2/src/Jatotrainer.Core/Osu/OsuFile.cs
+index 53fc099..f426c46 100644
+--- a/v2/src/Jatotrainer.Core/Osu/OsuFile.cs
++++ b/v2/src/Jatotrainer.Core/Osu/OsuFile.cs
+@@ -170,7 +170,7 @@ public static partial class OsuFile
+         return 0.0;
+     }
+ 
+-    public static BeatmapInfo? ReadHeaderInfo(string path, string genTag = "mmr-gen")
++    public static BeatmapInfo? ReadHeaderInfo(string path, string genTag = "mmr-gen", bool isRecentImport = false)
+     {
+         var lines = new Dictionary<string, List<string>>
+         {
+@@ -228,6 +228,7 @@ public static partial class OsuFile
+         return new BeatmapInfo
+         {
+             Generated = tags.Contains(genTag, StringComparer.Ordinal),
++            IsRecentImport = isRecentImport,
+             Path = path,
+             Artist = string.IsNullOrEmpty(GetKv(meta, "Artist")) ? "?" : GetKv(meta, "Artist")!,
+             Title = string.IsNullOrEmpty(GetKv(meta, "Title")) ? "?" : GetKv(meta, "Title")!,
+diff --git a/v2/src/Jatotrainer.Core/Osu/OszImporter.cs b/v2/src/Jatotrainer.Core/Osu/OszImporter.cs
+index 056213d..185ae09 100644
+--- a/v2/src/Jatotrainer.Core/Osu/OszImporter.cs
++++ b/v2/src/Jatotrainer.Core/Osu/OszImporter.cs
+@@ -73,7 +73,7 @@ public static class OszImporter
+                      .Order(StringComparer.OrdinalIgnoreCase))
+         {
+             ct.ThrowIfCancellationRequested();
+-            if (OsuFile.ReadHeaderInfo(path) is { } map)
++            if (OsuFile.ReadHeaderInfo(path, isRecentImport: true) is { } map)
+                 maps.Add(map);
+         }
+ 
+diff --git a/v2/tests/Jatotrainer.App.Tests/ConverterStateTests.cs b/v2/tests/Jatotrainer.App.Tests/ConverterStateTests.cs
+index c439e9d..46c1ffe 100644
+--- a/v2/tests/Jatotrainer.App.Tests/ConverterStateTests.cs
++++ b/v2/tests/Jatotrainer.App.Tests/ConverterStateTests.cs
+@@ -101,7 +101,12 @@ public sealed class ConverterStateTests
+         vm.Direction = ConversionDirection.SmToOsu;
+         vm.Direction = ConversionDirection.OsuToSm;
+         Assert.Equal(new[] { "First", "Second", "Library" }, vm.VisibleItems.Select(item => item.Entry.Title));
++        Assert.Equal(new[] { true, true, false }, vm.VisibleItems.Select(item => item.IsRecentImport));
+         Assert.Equal(3, vm.SelectedCount);
++
++        var restarted = new StepManiaViewModel();
++        restarted.LoadPreferences(prefs, () => { });
++        Assert.All(restarted.VisibleItems, item => Assert.False(item.IsRecentImport));
+     }
+ 
+     [Fact]
+@@ -116,13 +121,16 @@ public sealed class ConverterStateTests
+             vm.AddMap(library);
+             vm.LibrarySearchText = "Library";
+             vm.ImportOszHandler = () => Task.FromResult<(List<BeatmapInfo>, List<string>)?>(
+-                ([new BeatmapInfo { Path = "first.osu", Title = "First" }, new BeatmapInfo { Path = "second.osu", Title = "Second" }], []));
++                ([new BeatmapInfo { Path = "first.osu", Title = "First", IsRecentImport = true },
++                  new BeatmapInfo { Path = "second.osu", Title = "Second", IsRecentImport = true }], []));
+ 
+             await vm.ImportOszCommand.ExecuteAsync(null);
+             await vm.ImportOszCommand.ExecuteAsync(null);
+             var order = new[] { "First", "Second", "Library" };
+             Assert.Equal(order, vm.FilteredLibrary.Select(map => map.Title));
+             Assert.Equal(order, vm.Entries.Select(item => item.Info.Title));
++            Assert.Equal(new[] { true, true, false }, vm.FilteredLibrary.Select(map => map.IsRecentImport));
++            Assert.Equal(new[] { true, true, false }, vm.Entries.Select(item => item.IsRecentImport));
+         }
+         finally { File.Delete(draft); }
+     }
+diff --git a/v2/tests/Jatotrainer.App.Tests/ConverterViewTests.cs b/v2/tests/Jatotrainer.App.Tests/ConverterViewTests.cs
+index be5c15c..0578aea 100644
+--- a/v2/tests/Jatotrainer.App.Tests/ConverterViewTests.cs
++++ b/v2/tests/Jatotrainer.App.Tests/ConverterViewTests.cs
+@@ -1,6 +1,7 @@
+ using Avalonia;
+ using Avalonia.Controls;
+ using Avalonia.Headless;
++using Avalonia.Media;
+ using Avalonia.VisualTree;
+ using Avalonia.Headless.XUnit;
+ using Jatotrainer.App.ViewModels;
+@@ -22,6 +23,46 @@ public static class TestAppBuilder
+ 
+ public sealed class ConverterViewTests
+ {
++    [AvaloniaFact]
++    public async Task RecentOszImportsHaveGreenBackgroundsInConvertAndPackMaker()
++    {
++        var normal = new BeatmapInfo { Path = "existing.osu", Title = "Existing" };
++        var imported = new BeatmapInfo { Path = "imported.osu", Title = "Imported", IsRecentImport = true };
++        Task<(List<BeatmapInfo>, List<string>)?> Import() => Task.FromResult<(List<BeatmapInfo>, List<string>)?>(([imported], []));
++        var draft = Path.Combine(Path.GetTempPath(), $"jatotrainer-highlight-{Guid.NewGuid():N}.json");
++        var converter = new StepManiaViewModel { ImportOszHandler = Import, Direction = ConversionDirection.OsuToSm };
++        var pack = new PackViewModel(draft) { ImportOszHandler = Import };
++
++        converter.UpdateContext(null, null, [normal]);
++        pack.UpdateContext(null, null, [normal], null);
++        pack.AddMap(normal);
++        await converter.ImportSourceCommand.ExecuteAsync(null);
++        await pack.ImportOszCommand.ExecuteAsync(null);
++
++        var window = new Window { Width = 1360, Height = 800 };
++        window.Show();
++        try
++        {
++            void AssertGreenRows(Control view, int count)
++            {
++                window.Content = view;
++                window.UpdateLayout();
++                var highlights = view.GetVisualDescendants().OfType<Border>()
++                    .Where(border => border.Classes.Contains("recentimport")).ToList();
++                Assert.Equal(count, highlights.Count);
++                Assert.All(highlights, border =>
++                {
++                    var color = Assert.IsAssignableFrom<ISolidColorBrush>(border.Background).Color;
++                    Assert.True(color.G > color.R && color.G > color.B);
++                });
++            }
++
++            AssertGreenRows(new StepManiaView { DataContext = converter }, 1);
++            AssertGreenRows(new PackView { DataContext = pack }, 2);
++        }
++        finally { window.Close(); converter.Dispose(); File.Delete(draft); }
++    }
++
+     [AvaloniaFact]
+     public async Task FailurePopupIsVisibleAndMeterControlIsGone()
+     {
+diff --git a/v2/tests/Jatotrainer.Core.Tests/StepManiaConverterTests.cs b/v2/tests/Jatotrainer.Core.Tests/StepManiaConverterTests.cs
+index 26b25f3..80fc8e9 100644
+--- a/v2/tests/Jatotrainer.Core.Tests/StepManiaConverterTests.cs
++++ b/v2/tests/Jatotrainer.Core.Tests/StepManiaConverterTests.cs
+@@ -378,6 +378,7 @@ public sealed class StepManiaConverterTests : IDisposable
+         Assert.All(imported, map =>
+         {
+             Assert.StartsWith(cache, map.Path);
++            Assert.True(map.IsRecentImport);
+             var entry = Assert.Single(StepManiaConverter.Catalog(map.Path, ConversionDirection.OsuToSm).Items);
+             var model = StepManiaConverter.BuildOsuToSmModel(entry, strict: false, approximate: true);
+             Assert.True(File.Exists(model.AudioPath));

@@ -32,6 +32,7 @@ public enum LnGap
 public sealed class BeatmapInfo
 {
     public bool Generated { get; init; }
+    public bool IsRecentImport { get; init; }
     public string Path { get; init; } = "";
     public string Artist { get; init; } = "?";
     public string Title { get; init; } = "?";

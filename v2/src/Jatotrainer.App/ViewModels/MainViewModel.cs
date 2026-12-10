@@ -77,6 +77,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly Dictionary<string, Bitmap?> _bgCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<string> _bgCacheOrder = [];
     private List<BeatmapInfo> _allMaps = [];
+    private bool _hasLoadedLibrary;
     private CancellationTokenSource? _searchDebounceCts;
     private CancellationTokenSource? _followCts;
     private string? _lastOutputFolder;
@@ -685,7 +686,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Pack.SendToOsu = Marathon.SendToOsu = StepMania.SendToOsu = SendToOsu;
         Pack.UpdateContext(SongsDir, FfmpegPath, _allMaps, SelectedMap);
         Marathon.UpdateContext(SongsDir, FfmpegPath, _allMaps, SelectedMap);
-        StepMania.UpdateContext(SongsDir, FfmpegPath);
+        StepMania.UpdateContext(SongsDir, FfmpegPath, _hasLoadedLibrary ? _allMaps : null);
     }
 
     partial void OnSelectedSortOptionChanged(string value) => RefreshList();
@@ -1168,6 +1169,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 return result;
             });
             _allMaps = maps;
+            _hasLoadedLibrary = true;
             RefreshList();
             SyncBuildersContext();
 

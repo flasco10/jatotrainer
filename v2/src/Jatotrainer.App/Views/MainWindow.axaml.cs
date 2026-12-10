@@ -2,11 +2,29 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Platform.Storage;
 using Jatotrainer.App.ViewModels;
+using Jatotrainer.Core.Osu;
+using Jatotrainer.Core.Models;
 
 namespace Jatotrainer.App.Views;
 
 public sealed partial class MainWindow : Window
 {
+    private async Task<(List<BeatmapInfo> Maps, List<string> Errors)?> ImportOszAsync()
+    {
+        var picked = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Import osu! beatmap packages",
+            AllowMultiple = true,
+            FileTypeFilter = [new FilePickerFileType("osu! beatmap packages") { Patterns = ["*.osz"] }]
+        });
+        var paths = picked.Select(file => file.TryGetLocalPath()).OfType<string>().ToList();
+        if (paths.Count == 0) return null;
+
+        var cache = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "jatotrainer", "imports");
+        return await Task.Run(() => OszImporter.Import(paths, cache));
+    }
+
     private void MsdLayout_SizeChanged(object? sender, SizeChangedEventArgs e)
     {
         // Keep the options readable when the library leaves a narrow settings column.
@@ -143,6 +161,8 @@ public sealed partial class MainWindow : Window
             return picked.Count > 0 ? picked[0].TryGetLocalPath() : null;
         };
 
+        vm.Pack.ImportOszHandler = vm.StepMania.ImportOszHandler = ImportOszAsync;
+
         vm.StepMania.BrowseFolderHandler = async () =>
         {
             var picked = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
@@ -152,6 +172,9 @@ public sealed partial class MainWindow : Window
             });
             return picked.Count > 0 ? picked[0].TryGetLocalPath() : null;
         };
+
+        vm.StepMania.ConfirmBpmNormalizationHandler = entries =>
+            IsVisible ? new BpmNormalizationWindow(entries).ShowDialog<bool>(this) : Task.FromResult(false);
 
         vm.StepMania.BrowseFileHandler = async isSmToOsu =>
         {

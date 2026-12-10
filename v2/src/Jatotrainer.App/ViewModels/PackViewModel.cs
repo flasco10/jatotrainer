@@ -26,6 +26,7 @@ public sealed partial class PackEntryItem : ObservableObject
         LaneOrderStore? laneStore = null)
     {
         Info = info;
+        _isRecentImport = info.IsRecentImport;
         Lanes = new LanesViewModel(laneStore ?? new LaneOrderStore(), info.Keys, LaneOrder.SpecialColumn(info.Path));
         Lanes.Changed += onChanged;
         _moveUp = moveUp;
@@ -42,6 +43,7 @@ public sealed partial class PackEntryItem : ObservableObject
     public LanesViewModel Lanes { get; }
 
     [ObservableProperty] private int _index;
+    [ObservableProperty] private bool _isRecentImport;
     [ObservableProperty] private string _ratesText = "1";
     [ObservableProperty] private string _diffname;
     [ObservableProperty] private string _artistOverride;
@@ -64,6 +66,10 @@ public sealed partial class PackViewModel : ObservableObject
 {
     private readonly string _draftPath;
     private IReadOnlyList<BeatmapInfo> _allMaps = Array.Empty<BeatmapInfo>();
+    private readonly List<BeatmapInfo> _importedMaps = [];
+    private bool _addingImports;
+    private bool _isImporting;
+    public Func<Task<(List<BeatmapInfo> Maps, List<string> Errors)?>>? ImportOszHandler { get; set; }
     private string? _songsDir;
     private string? _ffmpegPath;
     private string? _lastOutputFolder;
@@ -102,7 +108,7 @@ public sealed partial class PackViewModel : ObservableObject
     [ObservableProperty] private bool _hasPendingDraft;
     [ObservableProperty] private string _pendingDraftSummary = "";
 
-    public string BuildButtonLabel => IsBusy ? "Building Pack…" : $"Build Pack ({Entries.Count} chart{(Entries.Count == 1 ? "" : "s")})";
+    public string BuildButtonLabel => _isImporting ? "Importing…" : IsBusy ? "Building Pack…" : $"Build Pack ({Entries.Count} chart{(Entries.Count == 1 ? "" : "s")})";
     public bool HasGlobalSelectedMap => GlobalSelectedMap is not null;
     public bool HasEntries => Entries.Count > 0;
     public bool IsQueueEmpty => Entries.Count == 0;
@@ -182,6 +188,7 @@ public sealed partial class PackViewModel : ObservableObject
         _draftPath = draftPath ?? DraftStore.DraftPath(ConfigStore.ConfigPath, "pack");
         Entries.CollectionChanged += (_, _) =>
         {
+            if (_addingImports) return;
             RenumberEntries();
             NotifyQueueSummary();
             BuildPackCommand.NotifyCanExecuteChanged();
@@ -244,6 +251,7 @@ public sealed partial class PackViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(BuildButtonLabel));
         BuildPackCommand.NotifyCanExecuteChanged();
+        ImportOszCommand.NotifyCanExecuteChanged();
     }
 
     private void RefreshLibraryFilter()
@@ -253,21 +261,27 @@ public sealed partial class PackViewModel : ObservableObject
             ? k
             : (int?)null;
 
-        IEnumerable<BeatmapInfo> src = _allMaps.Where(m => !m.Generated);
+        var importedPaths = _importedMaps.Select(map => map.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        IEnumerable<BeatmapInfo> imports = _importedMaps;
+        IEnumerable<BeatmapInfo> src = _allMaps.Where(m => !m.Generated && !importedPaths.Contains(m.Path));
         if (keyTarget is { } kt)
+        {
             src = src.Where(m => m.Keys == kt);
+            imports = imports.Where(m => m.Keys == kt);
+        }
 
         if (!string.IsNullOrEmpty(query))
         {
             var terms = query.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             src = src.Where(m => terms.All(t => m.SearchHaystack.Contains(t, StringComparison.OrdinalIgnoreCase)));
+            imports = imports.Where(m => terms.All(t => m.SearchHaystack.Contains(t, StringComparison.OrdinalIgnoreCase)));
         }
 
         if (SelectedSortOption != ChartLibrarySorter.Options[0])
             src = ChartLibrarySorter.Apply(src, SelectedSortOption);
 
         FilteredLibrary.Clear();
-        foreach (var map in src.Take(250))
+        foreach (var map in imports.Concat(src.Take(250)))
             FilteredLibrary.Add(map);
     }
 
@@ -285,6 +299,7 @@ public sealed partial class PackViewModel : ObservableObject
 
     private void OnEntryEdited()
     {
+        if (_addingImports) return;
         NotifyQueueSummary();
         SaveDraftNow();
     }
@@ -303,13 +318,65 @@ public sealed partial class PackViewModel : ObservableObject
             AddMap(SelectedLibraryMap);
     }
 
+    private PackEntryItem CreateEntry(BeatmapInfo map) =>
+        new(map, MoveUp, MoveDown, RemoveItem, OnEntryEdited, LaneStore) { Pitch = DefaultPitch };
+
+    private bool CanImportOsz() => !IsBusy;
+
+    [RelayCommand(CanExecute = nameof(CanImportOsz))]
+    private async Task ImportOszAsync()
+    {
+        if (ImportOszHandler is null) return;
+
+        _isImporting = true;
+        IsBusy = true;
+        try
+        {
+            if (await ImportOszHandler() is not { } imported) return;
+
+            var paths = imported.Maps.Select(map => map.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            _importedMaps.RemoveAll(map => paths.Contains(map.Path));
+            _importedMaps.InsertRange(0, imported.Maps);
+
+            var queued = Entries.Select(item => item.Info.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var item in Entries.Where(item => paths.Contains(item.Info.Path)))
+                item.IsRecentImport = true;
+            _addingImports = true;
+            try
+            {
+                var index = 0;
+                foreach (var map in imported.Maps.Where(map => queued.Add(map.Path)))
+                    Entries.Insert(index++, CreateEntry(map));
+            }
+            finally { _addingImports = false; }
+
+            if (string.IsNullOrWhiteSpace(Creator) && imported.Maps.FirstOrDefault(map => map.Creator != "?") is { } first)
+                Creator = first.Creator;
+            LibrarySearchText = "";
+            SelectedKeyFilter = "All keys";
+            RefreshLibraryFilter();
+            RenumberEntries();
+            NotifyQueueSummary();
+            StatusText = imported.Errors.Count == 0
+                ? $"Imported {imported.Maps.Count} difficulties."
+                : $"Imported {imported.Maps.Count} difficulties. {string.Join(" ", imported.Errors)}";
+            SaveDraftNow();
+        }
+        catch (Exception ex)
+        {
+            StatusText = $"Import failed: {ex.Message}";
+        }
+        finally
+        {
+            _isImporting = false;
+            IsBusy = false;
+            NotifyQueueSummary();
+        }
+    }
+
     public void AddMap(BeatmapInfo map)
     {
-        var item = new PackEntryItem(map, MoveUp, MoveDown, RemoveItem, OnEntryEdited, LaneStore)
-        {
-            Pitch = DefaultPitch
-        };
-        Entries.Add(item);
+        Entries.Add(CreateEntry(map));
         if (string.IsNullOrWhiteSpace(Creator) && !string.IsNullOrWhiteSpace(map.Creator) && map.Creator != "?")
             Creator = map.Creator;
         StatusText = $"Added {map.Artist} - {map.Title} [{map.Version}].";

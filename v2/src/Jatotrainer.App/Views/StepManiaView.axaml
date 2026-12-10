@@ -1,8 +1,25 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Jatotrainer.App.ViewModels"
+             xmlns:controls="using:Jatotrainer.App.Controls"
              x:Class="Jatotrainer.App.Views.StepManiaView"
              x:DataType="vm:StepManiaViewModel">
+  <UserControl.Styles>
+    <Style Selector="Button.followadd">
+      <Setter Property="Background" Value="#253449" />
+      <Setter Property="BorderBrush" Value="#536988" />
+      <Setter Property="CornerRadius" Value="0,13,13,0" />
+      <Setter Property="BorderThickness" Value="1,0,0,0" />
+      <Setter Property="Foreground" Value="#d9e7f9" />
+    </Style>
+    <Style Selector="Border.followcard:pointerover Button.followadd /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#314c71" />
+    </Style>
+    <Style Selector="Border.followcard Button.followadd:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#3f73be" />
+      <Setter Property="Foreground" Value="White" />
+    </Style>
+  </UserControl.Styles>
   <Grid ColumnDefinitions="*,390">
 
     <!-- Left: Source & Discovered Charts -->
@@ -21,20 +38,19 @@
                       Command="{Binding SetDirectionOsuToSmCommand}" />
             </StackPanel>
           </Border>
-          <Button Grid.Column="1" Classes="subtle" Content="Rescan" Command="{Binding ScanSourceCommand}" Padding="14,6"
-                  ToolTip.Tip="Folder… and File… load charts straight away; this reloads the current source." />
+          <Button Grid.Column="1" Classes="subtle" Content="Import…" Command="{Binding ImportSourceCommand}" Padding="14,6"
+                  ToolTip.Tip="Import StepMania charts or select multiple .osz packages in osu!mania mode." />
         </Grid>
 
         <!-- Source Picker -->
-        <Grid Grid.Row="1" Margin="0,0,0,8" ColumnDefinitions="*,Auto,Auto,Auto" IsEnabled="{Binding !IsBusy}">
+        <Grid Grid.Row="1" Margin="0,0,0,8" ColumnDefinitions="*,Auto,Auto" IsEnabled="{Binding !IsBusy}">
           <TextBox Grid.Column="0" Watermark="Source folder or .sm / .ssc / .osu file… (Enter to load)" Text="{Binding SourcePath}" Margin="0,0,6,0">
             <TextBox.KeyBindings>
               <KeyBinding Gesture="Enter" Command="{Binding ScanSourceCommand}" />
             </TextBox.KeyBindings>
           </TextBox>
           <Button Grid.Column="1" Classes="subtle" Content="Folder…" Command="{Binding BrowseSourceFolderCommand}" Margin="0,0,4,0" />
-          <Button Grid.Column="2" Classes="subtle" Content="File…" Command="{Binding BrowseSourceFileCommand}" Margin="0,0,4,0" />
-          <Button Grid.Column="3" Classes="subtle" Content="Songs" Command="{Binding UseSongsAsSourceCommand}" IsVisible="{Binding IsOsuToSm}" />
+          <Button Grid.Column="2" Classes="subtle" Content="File…" Command="{Binding BrowseSourceFileCommand}" IsVisible="{Binding IsOsuToSm}" />
         </Grid>
 
         <!-- Filter & Bulk Selection -->
@@ -50,15 +66,20 @@
         <Grid Grid.Row="3" RowDefinitions="*,Auto" ClipToBounds="True">
           <ListBox ItemsSource="{Binding VisibleItems}"
                    Background="{StaticResource BgControlBrush}" CornerRadius="{StaticResource RadiusCard}" Padding="6">
+            <ListBox.ItemsPanel>
+              <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+            </ListBox.ItemsPanel>
             <ListBox.ItemTemplate>
               <DataTemplate x:DataType="vm:ConversionCatalogItem">
-                <Grid ColumnDefinitions="Auto,*" Margin="4,3">
-                  <CheckBox Grid.Column="0" IsChecked="{Binding IsSelected}" Margin="0,0,10,0" VerticalAlignment="Center" />
-                  <StackPanel Grid.Column="1" Spacing="1">
-                    <TextBlock Text="{Binding DisplayTitle}" FontWeight="SemiBold" FontSize="12.5" TextTrimming="CharacterEllipsis" />
-                    <TextBlock Text="{Binding DisplayMeta}" FontSize="11" Foreground="#94a3b8" TextTrimming="CharacterEllipsis" />
-                  </StackPanel>
-                </Grid>
+                <Border Classes.recentimport="{Binding IsRecentImport}" CornerRadius="6" Padding="4,3">
+                  <Grid ColumnDefinitions="Auto,*">
+                    <CheckBox Grid.Column="0" IsChecked="{Binding IsSelected}" Margin="0,0,10,0" VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="1" Spacing="1">
+                      <TextBlock Text="{Binding DisplayTitle}" FontWeight="SemiBold" FontSize="12.5" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Text="{Binding DisplayMeta}" FontSize="11" Foreground="#94a3b8" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                  </Grid>
+                </Border>
               </DataTemplate>
             </ListBox.ItemTemplate>
           </ListBox>
@@ -67,7 +88,7 @@
                   Padding="22,18" IsVisible="{Binding IsCatalogEmpty}">
             <StackPanel Spacing="8" HorizontalAlignment="Center">
               <TextBlock Text="No charts loaded yet" FontSize="15" FontWeight="Bold" HorizontalAlignment="Center" />
-              <TextBlock Text="Pick a StepMania pack folder or chart file (.sm / .ssc) — or osu! Songs folder in osu! → StepMania mode. Charts load as soon as you pick it."
+              <TextBlock Text="{Binding SourceHint}"
                          FontSize="11.5" Foreground="#94a3b8" TextWrapping="Wrap" TextAlignment="Center" />
             </StackPanel>
           </Border>
@@ -77,7 +98,7 @@
                 <DoubleTransition Property="Height" Duration="0:0:0.14" />
               </Transitions>
             </Border.Transitions>
-            <Border x:Name="FollowCard" Height="140" VerticalAlignment="Top" Margin="0,10,0,0"
+            <Border x:Name="FollowCard" Classes="followcard" Height="140" VerticalAlignment="Top" Margin="0,10,0,0"
                     CornerRadius="{StaticResource RadiusCard}" BorderBrush="#3c4568" BorderThickness="1"
                     Background="{Binding FollowedBackground, Converter={StaticResource ImageFill}}" Opacity="0">
               <Border.Transitions>
@@ -86,18 +107,26 @@
                   <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.14" />
                 </Transitions>
               </Border.Transitions>
-              <Border Background="#D90B0F1C" CornerRadius="13" Padding="14,10">
-                <Grid RowDefinitions="Auto,Auto,Auto,Auto">
-                  <Grid ColumnDefinitions="*,Auto">
+              <Border Background="#D90B0F1C" CornerRadius="13">
+                <Grid ColumnDefinitions="*,116">
+                  <Grid RowDefinitions="Auto,Auto,Auto,Auto" Margin="14,10">
                     <CheckBox IsEnabled="{Binding !IsBusy}" Content="Follow osu!" IsChecked="{Binding FollowOsu}" FontSize="12" />
-                    <CheckBox Grid.Column="1" Content="Include chart" IsChecked="{Binding IncludeFollowedChart}"
-                              IsEnabled="{Binding FollowOsu}" FontSize="12" />
+                    <TextBlock Grid.Row="1" Text="{Binding FollowedTitle}" FontSize="17" FontWeight="Bold"
+                               Foreground="White" TextTrimming="CharacterEllipsis" Margin="0,8,0,4" />
+                    <TextBlock Grid.Row="2" Text="{Binding FollowedMeta}" FontSize="12" Foreground="#a8b2c5"
+                               TextTrimming="CharacterEllipsis" />
+                    <TextBlock Grid.Row="3" Text="{Binding FollowedMsd}" Foreground="#F4D789" FontSize="11" Margin="0,5,0,0" />
                   </Grid>
-                  <TextBlock Grid.Row="1" Text="{Binding FollowedTitle}" FontSize="17" FontWeight="Bold"
-                             Foreground="White" TextTrimming="CharacterEllipsis" Margin="0,8,0,4" />
-                  <TextBlock Grid.Row="2" Text="{Binding FollowedMeta}" FontSize="12" Foreground="#a8b2c5"
-                             TextTrimming="CharacterEllipsis" />
-                  <TextBlock Grid.Row="3" Text="{Binding FollowedMsd}" Foreground="#F4D789" FontSize="11" Margin="0,5,0,0" />
+                  <Button x:Name="AddFollowedButton" Grid.Column="1" Classes="followadd"
+                          HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                          HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                          Command="{Binding AddFollowedChartCommand}" AutomationProperties.Name="Add followed chart"
+                          ToolTip.Tip="Add this difficulty to the list, already checked">
+                    <StackPanel Spacing="4">
+                      <TextBlock Text="+" FontSize="32" LineHeight="34" HorizontalAlignment="Center" />
+                      <TextBlock Text="ADD" FontSize="12" FontWeight="Bold" HorizontalAlignment="Center" />
+                    </StackPanel>
+                  </Button>
                 </Grid>
               </Border>
             </Border>
@@ -123,6 +152,9 @@
             </StackPanel>
 
             <TextBlock Text="{Binding OutputHint}" FontSize="11" Foreground="#94a3b8" TextWrapping="Wrap" />
+            <CheckBox Content="Export each song separately" IsChecked="{Binding SeparatePackSongs}"
+                      IsVisible="{Binding IsSmToOsu}" FontSize="12"
+                      ToolTip.Tip="Create a separate .osz for each song without a pack collection." />
 
             <StackPanel Spacing="4">
               <CheckBox Content="Remove mini LNs" IsChecked="{Binding RemoveMiniHolds}" FontSize="12" />
@@ -217,9 +249,13 @@
             </StackPanel>
           </Border>
 
-          <Button Classes="primary" Height="42" HorizontalAlignment="Stretch"
-                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
-                  Content="{Binding ConvertButtonLabel}" Command="{Binding ConvertSelectedCommand}" />
+          <Grid Height="42" ClipToBounds="True">
+            <Button Classes="primary" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                    HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                    Content="{Binding ConvertButtonLabel}" Command="{Binding ConvertSelectedCommand}"
+                    Click="ExportButton_Click" />
+            <controls:ExportArrow x:Name="ExportArrowOverlay" IsHitTestVisible="False" />
+          </Grid>
 
           <Border Background="{StaticResource BgMainBrush}" BorderBrush="#222c42" BorderThickness="1"
                   CornerRadius="{StaticResource RadiusCard}" Padding="10,7">

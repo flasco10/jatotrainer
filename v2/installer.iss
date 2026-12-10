@@ -3,7 +3,7 @@
 ; Build: publish-win-x64.ps1 first, then ISCC v2\installer.iss (CI passes /DAppVersion=<tag>).
 #define AppName "jatotrainer"
 #ifndef AppVersion
-  #define AppVersion "2.3.2"
+  #define AppVersion "2.3.5"
 #endif
 ; Only for local install tests: a different AppId keeps a test install apart from the real one.
 #ifndef AppIdGuid

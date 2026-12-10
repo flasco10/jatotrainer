@@ -1,6 +1,7 @@
 using Jatotrainer.App.ViewModels;
 using Jatotrainer.Core.Builders;
 using Jatotrainer.Core.Config;
+using Jatotrainer.Core.Models;
 using Xunit;
 
 namespace Jatotrainer.App.Tests;
@@ -58,9 +59,9 @@ public sealed class ConverterStateTests
             var vm = new StepManiaViewModel();
             vm.LoadPreferences(config.Converter, () => ConfigStore.Save(config, path));
             vm.VisibleItems[0].IsSelected = false;
+            vm.SeparatePackSongs = true;
             vm.Direction = ConversionDirection.OsuToSm;
             vm.FollowOsu = false;
-            vm.IncludeFollowedChart = false;
             vm.StrictSync = false;
             var loaded = ConfigStore.Load(path);
             Assert.Equal("existing-songs", loaded.SongsDir);
@@ -69,12 +70,69 @@ public sealed class ConverterStateTests
             Assert.True(restarted.IsOsuToSm);
             Assert.False(restarted.StrictSync);
             Assert.False(restarted.FollowOsu);
-            Assert.False(restarted.IncludeFollowedChart);
             restarted.Direction = ConversionDirection.SmToOsu;
+            Assert.True(restarted.SeparatePackSongs);
             Assert.Equal(0, restarted.SelectedCount);
             Assert.Single(restarted.VisibleItems);
         }
         finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public async Task ImportedDifficultiesStayAboveSharedLibraryAndAreSelected()
+    {
+        var prefs = new ConverterPreferences();
+        var vm = new StepManiaViewModel();
+        vm.LoadPreferences(prefs, () => { });
+        vm.UpdateContext("Songs", null, [new BeatmapInfo { Path = "library.osu", Title = "Library" }]);
+        Assert.Empty(vm.VisibleItems);
+        vm.Direction = ConversionDirection.OsuToSm;
+        Assert.Single(vm.VisibleItems);
+        Assert.Equal(0, vm.SelectedCount);
+        vm.VisibleItems[0].IsSelected = true;
+        vm.FilterText = "Library";
+        vm.ImportOszHandler = () => Task.FromResult<(List<BeatmapInfo>, List<string>)?>(
+            ([new BeatmapInfo { Path = "first.osu", Title = "First" }, new BeatmapInfo { Path = "second.osu", Title = "Second" }], []));
+        await vm.ImportSourceCommand.ExecuteAsync(null);
+        await vm.ImportSourceCommand.ExecuteAsync(null);
+
+        Assert.Equal(new[] { "First", "Second", "Library" }, vm.VisibleItems.Select(item => item.Entry.Title));
+        Assert.Equal(3, vm.SelectedCount);
+        vm.Direction = ConversionDirection.SmToOsu;
+        vm.Direction = ConversionDirection.OsuToSm;
+        Assert.Equal(new[] { "First", "Second", "Library" }, vm.VisibleItems.Select(item => item.Entry.Title));
+        Assert.Equal(new[] { true, true, false }, vm.VisibleItems.Select(item => item.IsRecentImport));
+        Assert.Equal(3, vm.SelectedCount);
+
+        var restarted = new StepManiaViewModel();
+        restarted.LoadPreferences(prefs, () => { });
+        Assert.All(restarted.VisibleItems, item => Assert.False(item.IsRecentImport));
+    }
+
+    [Fact]
+    public async Task PackImportsAreAtTheTopOfTheLibraryAndTheBuildQueue()
+    {
+        var draft = Path.Combine(Path.GetTempPath(), $"jatotrainer-pack-{Guid.NewGuid():N}.json");
+        try
+        {
+            var vm = new PackViewModel(draft);
+            var library = new BeatmapInfo { Path = "regular.osu", Title = "Library" };
+            vm.UpdateContext(null, null, [library], null);
+            vm.AddMap(library);
+            vm.LibrarySearchText = "Library";
+            vm.ImportOszHandler = () => Task.FromResult<(List<BeatmapInfo>, List<string>)?>(
+                ([new BeatmapInfo { Path = "first.osu", Title = "First", IsRecentImport = true },
+                  new BeatmapInfo { Path = "second.osu", Title = "Second", IsRecentImport = true }], []));
+
+            await vm.ImportOszCommand.ExecuteAsync(null);
+            await vm.ImportOszCommand.ExecuteAsync(null);
+            var order = new[] { "First", "Second", "Library" };
+            Assert.Equal(order, vm.FilteredLibrary.Select(map => map.Title));
+            Assert.Equal(order, vm.Entries.Select(item => item.Info.Title));
+            Assert.Equal(new[] { true, true, false }, vm.FilteredLibrary.Select(map => map.IsRecentImport));
+            Assert.Equal(new[] { true, true, false }, vm.Entries.Select(item => item.IsRecentImport));
+        }
+        finally { File.Delete(draft); }
     }
 
     [Fact]

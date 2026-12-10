@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
 using Avalonia.Media.Transformation;
 using Jatotrainer.App.ViewModels;
 
@@ -21,6 +22,8 @@ public sealed partial class StepManiaView : UserControl
         };
         FollowCard.RenderTransform = TransformOperations.Parse("translate(0px, 24px)");
     }
+
+    private void ExportButton_Click(object? sender, RoutedEventArgs e) => ExportArrowOverlay.Play();
 
     private void BindModel()
     {

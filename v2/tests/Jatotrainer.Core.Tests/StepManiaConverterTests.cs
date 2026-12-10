@@ -352,6 +352,39 @@ public sealed class StepManiaConverterTests : IDisposable
         Assert.NotEqual(archive, Assert.Single(changed.OutputPaths));
         Assert.NotEqual(collection, Assert.Single(changed.CollectionPaths));
         Assert.Equal(2, Directory.GetFiles(_outputDir, "*.osz").Length);
+
+        var separateOutput = Directory.CreateDirectory(Path.Combine(_tempDir, "individual")).FullName;
+        var separate = await StepManiaConverter.ConvertBatchAsync(new ConversionBatchRequest
+        {
+            Entries = inputs, OutputDir = separateOutput, SeparatePackSongs = true
+        });
+        Assert.Empty(separate.Failures);
+        Assert.Empty(separate.CollectionPaths);
+        Assert.Empty(Directory.GetFiles(separateOutput, "*.db"));
+        Assert.Equal(2, separate.OutputPaths.Count);
+        foreach (var path in separate.OutputPaths)
+        {
+            Assert.Contains("Song", Path.GetFileName(path));
+            using var zip = ZipFile.OpenRead(path);
+            Assert.Single(zip.Entries, entry => entry.Name.EndsWith(".osu"));
+        }
+
+        var unreadable = Path.Combine(_tempDir, "invalid.osz");
+        File.WriteAllText(unreadable, "This file is not a ZIP.");
+        var cache = Path.Combine(_tempDir, "imports");
+        var (imported, errors) = OszImporter.Import([separate.OutputPaths[0], unreadable, separate.OutputPaths[1]], cache);
+        Assert.Single(errors);
+        Assert.Equal(2, imported.Count);
+        Assert.All(imported, map =>
+        {
+            Assert.StartsWith(cache, map.Path);
+            Assert.True(map.IsRecentImport);
+            var entry = Assert.Single(StepManiaConverter.Catalog(map.Path, ConversionDirection.OsuToSm).Items);
+            var model = StepManiaConverter.BuildOsuToSmModel(entry, strict: false, approximate: true);
+            Assert.True(File.Exists(model.AudioPath));
+        });
+        Assert.Equal(imported.Select(map => map.Path),
+            OszImporter.Import(separate.OutputPaths.Concat(separate.OutputPaths), cache).Maps.Select(map => map.Path));
     }
 
     [Fact]
@@ -374,6 +407,136 @@ public sealed class StepManiaConverterTests : IDisposable
         var (_, notes) = SmNoteData.Parse(cleanedOsu.Chart.NotesRaw, true);
         Assert.Null(Assert.Single(notes, n => n.Column == 0).TailBeat);
         Assert.NotNull(Assert.Single(notes, n => n.Column == 1).TailBeat);
+    }
+
+    [Fact]
+    public async Task NormalizeBpmExportsOneRedLineWithoutMovingTapsOrHolds()
+    {
+        var source = WriteSsc(extraSongTags:
+            "#BPMS:0=120,4=2400,6=12;\n#SCROLLS:0=1,2=0.5,4=2;\n#STOPS:3=0.2;\n#DELAYS:2=0.1;");
+        var selection = StepManiaConverter.Catalog(source, ConversionDirection.SmToOsu).Items;
+
+        async Task<OsuDocument> Export(bool normalize)
+        {
+            var result = await StepManiaConverter.ConvertBatchAsync(new ConversionBatchRequest
+            {
+                Entries = selection, OutputDir = _outputDir, NormalizeBpm = normalize
+            });
+            Assert.Empty(result.Failures);
+            using var zip = ZipFile.OpenRead(Assert.Single(result.OutputPaths));
+            using var chart = new StreamReader(Assert.Single(zip.Entries, entry => entry.Name.EndsWith(".osu")).Open());
+            return OsuFile.ParseText(await chart.ReadToEndAsync());
+        }
+
+        var originalTiming = await Export(normalize: false);
+        var flatTiming = await Export(normalize: true);
+        var originalPoints = originalTiming.GetSection("TimingPoints");
+        Assert.Contains(originalPoints, point => point.EndsWith(",0,0"));
+        Assert.Contains(originalPoints, point => point.Contains(",25.000000000,"));
+        Assert.Contains(originalPoints, point => point.Contains(",5000.000000000,"));
+        Assert.Equal("250.000000,500.000000000,4,1,0,100,1,0",
+            Assert.Single(flatTiming.GetSection("TimingPoints")));
+        Assert.Equal(originalTiming.GetSection("HitObjects"), flatTiming.GetSection("HitObjects"));
+        Assert.Equal(originalTiming.GetSection("General"), flatTiming.GetSection("General"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BatchAsksOnceBeforeExportAndAppliesAnswerOnlyToDetectedCharts(bool normalize)
+    {
+        var source = WriteSsc(extraSongTags: "#SUBTITLE:;", secondChartBlock: """
+            #NOTEDATA:;
+            #STEPSTYPE:dance-single;
+            #DESCRIPTION:Compensated;
+            #DIFFICULTY:Challenge;
+            #METER:14;
+            #BPMS:0=120,4=240;
+            #SCROLLS:0=1,4=0.5;
+            #NOTES:
+            1000
+            0100
+            0010
+            0001
+            ,
+            1000
+            0100
+            0010
+            0001
+            ;
+            #NOTEDATA:;
+            #STEPSTYPE:dance-single;
+            #DESCRIPTION:Constant BPM;
+            #DIFFICULTY:Easy;
+            #METER:4;
+            #BPMS:0=120;
+            #SCROLLS:0=1,4=0.5;
+            #NOTES:
+            1000
+            0100
+            0010
+            0001
+            ,
+            1000
+            0100
+            0010
+            0001
+            ;
+            """);
+        var selection = StepManiaConverter.Catalog(source, ConversionDirection.SmToOsu).Items;
+        Assert.Equal(3, selection.Count);
+        var original = selection.ToDictionary(entry => entry.Version, entry => StepManiaConverter.BuildSmToOsuModel(entry));
+        var asked = new TaskCompletionSource<IReadOnlyList<ConversionCatalogEntry>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var conversion = StepManiaConverter.ConvertBatchAsync(new ConversionBatchRequest
+        {
+            Entries = selection, OutputDir = _outputDir
+        }, confirmBpmNormalization: charts =>
+        {
+            asked.SetResult(charts);
+            return answer.Task;
+        });
+
+        var detected = Assert.Single(await asked.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal(0, detected.ChartIndex);
+        Assert.Empty(Directory.EnumerateFiles(_outputDir));
+        Assert.False(conversion.IsCompleted);
+        answer.SetResult(normalize);
+
+        var result = await conversion;
+        Assert.Empty(result.Failures);
+        Assert.Equal(3, result.ConvertedCharts);
+        using var zip = ZipFile.OpenRead(Assert.Single(result.OutputPaths));
+        foreach (var entry in zip.Entries.Where(entry => entry.Name.EndsWith(".osu")))
+        {
+            using var reader = new StreamReader(entry.Open());
+            var chart = OsuFile.ParseText(await reader.ReadToEndAsync());
+            var version = OsuFile.GetKv(chart.GetSection("Metadata"), "Version");
+            var model = original[version!];
+            if (normalize && model.Entry.ChartIndex == detected.ChartIndex)
+                Assert.Equal("250.000000,500.000000000,4,1,0,100,1,0", Assert.Single(chart.GetSection("TimingPoints")));
+            else
+                Assert.Equal(model.TimingLines, chart.GetSection("TimingPoints"));
+        }
+
+        var noPrompt = await StepManiaConverter.ConvertBatchAsync(new ConversionBatchRequest
+        {
+            Entries = selection.Where(entry => entry.ChartIndex != detected.ChartIndex).ToList(),
+            OutputDir = _outputDir
+        }, confirmBpmNormalization: _ => throw new InvalidOperationException("These charts do not need a prompt."));
+        Assert.Empty(noPrompt.Failures);
+        Assert.Equal(2, noPrompt.ConvertedCharts);
+    }
+
+    [Fact]
+    public void NormalizeBpmSkipsSvLimitsAndSpeedRampApproximations()
+    {
+        var source = WriteSsc(extraSongTags: "#SCROLLS:0=1,2=50;\n#SPEEDS:0=1=0=0,2=2=1=0;");
+        var chart = Assert.Single(StepManiaConverter.Catalog(source, ConversionDirection.SmToOsu).Items);
+        Assert.Throws<ArgumentException>(() => StepManiaConverter.BuildSmToOsuModel(chart, approximate: false));
+        var normalized = StepManiaConverter.BuildSmToOsuModel(chart, approximate: false, normalizeBpm: true);
+        Assert.Single(normalized.TimingLines);
+        Assert.Contains(normalized.Warnings, warning => warning.Contains("120 BPM with no SV"));
     }
 
     [Fact]

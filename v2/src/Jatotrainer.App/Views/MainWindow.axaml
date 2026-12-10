@@ -130,7 +130,7 @@
                     Command="{Binding SelectTabCommand}" CommandParameter="{x:Static vm:AppTab.Pack}" />
             <Button Classes="tab" Classes.active="{Binding IsMarathonTab}" Content="Marathon"
                     Command="{Binding SelectTabCommand}" CommandParameter="{x:Static vm:AppTab.Marathon}" />
-            <Button Classes="tab" Classes.active="{Binding IsStepManiaTab}" Content="StepMania"
+            <Button Classes="tab" Classes.active="{Binding IsStepManiaTab}" Content="Convert"
                     Command="{Binding SelectTabCommand}" CommandParameter="{x:Static vm:AppTab.StepMania}" />
           </StackPanel>
         </Border>

@@ -170,7 +170,7 @@ public static partial class OsuFile
         return 0.0;
     }
 
-    public static BeatmapInfo? ReadHeaderInfo(string path, string genTag = "mmr-gen")
+    public static BeatmapInfo? ReadHeaderInfo(string path, string genTag = "mmr-gen", bool isRecentImport = false)
     {
         var lines = new Dictionary<string, List<string>>
         {
@@ -228,6 +228,7 @@ public static partial class OsuFile
         return new BeatmapInfo
         {
             Generated = tags.Contains(genTag, StringComparer.Ordinal),
+            IsRecentImport = isRecentImport,
             Path = path,
             Artist = string.IsNullOrEmpty(GetKv(meta, "Artist")) ? "?" : GetKv(meta, "Artist")!,
             Title = string.IsNullOrEmpty(GetKv(meta, "Title")) ? "?" : GetKv(meta, "Title")!,

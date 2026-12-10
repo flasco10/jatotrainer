@@ -1,0 +1,31 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Jatotrainer.App.Views.BpmNormalizationWindow"
+        Title="Normalize BPM?"
+        Icon="avares://Jatotrainer.App/Assets/jatotrainer.ico"
+        WindowStartupLocation="CenterOwner"
+        SizeToContent="Height" Width="560" CanResize="False"
+        Background="{StaticResource BgPanelBrush}">
+  <StackPanel Spacing="12" Margin="20">
+    <TextBlock Text="Keep only the first BPM?" FontSize="18" FontWeight="Bold" />
+    <TextBlock Text="BPM changes affect scroll speed in these difficulties." TextWrapping="Wrap" />
+    <Border Background="{StaticResource BgMainBrush}" BorderBrush="{StaticResource BorderBrushSubtle}"
+            BorderThickness="1" CornerRadius="{StaticResource RadiusCard}" Padding="10,7">
+      <ScrollViewer MaxHeight="220" VerticalScrollBarVisibility="Auto">
+        <ItemsControl x:Name="DetectedCharts">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="x:String">
+              <TextBlock Text="{Binding .}" TextWrapping="Wrap" Margin="0,3,0,3" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+    </Border>
+    <TextBlock Text="Yes removes scroll changes from the listed difficulties and keeps the notes in sync with the audio. No keeps their BPM changes and scroll effects."
+               Foreground="#94a3b8" TextWrapping="Wrap" />
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button x:Name="KeepTimingButton" Content="No, keep timing" Classes="subtle" IsCancel="True" Click="KeepTiming" />
+      <Button x:Name="FirstBpmButton" Content="Yes, keep first BPM" Classes="primary" Click="KeepFirstBpm" />
+    </StackPanel>
+  </StackPanel>
+</Window>

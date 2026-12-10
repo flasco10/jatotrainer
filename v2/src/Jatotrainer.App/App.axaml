@@ -282,6 +282,9 @@
       <Setter Property="CornerRadius" Value="{StaticResource RadiusCard}" />
       <Setter Property="Padding" Value="10,8" />
     </Style>
+    <Style Selector="Border.recentimport">
+      <Setter Property="Background" Value="#193B31" />
+    </Style>
     <Style Selector="Border.queuecard.selected">
       <Setter Property="Background" Value="#1a2236" />
       <Setter Property="BorderBrush" Value="#f5a524" />

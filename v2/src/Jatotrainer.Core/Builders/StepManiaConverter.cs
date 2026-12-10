@@ -47,6 +47,8 @@ public sealed class ConversionBatchRequest
     public bool Approximate { get; init; }
     public bool IncludeExternalAssets { get; init; }
     public int MinimumHoldMs { get; init; }
+    public bool NormalizeBpm { get; init; }
+    public bool SeparatePackSongs { get; init; }
     public bool IncludeMsd { get; init; }
     public string MsdVersion { get; init; } = MsdCalculator.DefaultVersion;
     public string MsdNameTemplate { get; init; } = MsdCalculator.PrefixTemplate;
@@ -77,7 +79,10 @@ public sealed record SmToOsuModel(
     List<(int StartMs, int Column, int? EndMs)> Objects,
     List<string> TimingLines,
     List<string> Warnings,
-    double SyncErrorMs);
+    double SyncErrorMs)
+{
+    internal string? NormalizationTimingLine { get; init; }
+}
 
 public sealed record OsuToSmModel(
     ConversionCatalogEntry Entry,
@@ -217,7 +222,8 @@ public static class StepManiaConverter
         double hp = 5.0,
         bool approximate = false,
         bool includeExternalAssets = false,
-        int minimumHoldMs = 0)
+        int minimumHoldMs = 0,
+        bool normalizeBpm = false)
     {
         var song = SmParser.ParseFile(entry.Path);
         if (entry.ChartIndex < 0 || entry.ChartIndex >= song.Charts.Count)
@@ -294,111 +300,10 @@ public static class StepManiaConverter
 
         EnsureObjects(objects);
 
-        var signatures = ParseTimeSignatures(source.GetValueOrDefault("TIMESIGNATURES"));
-        int MeterAt(double beat)
-        {
-            var m = 4;
-            foreach (var (sb, num, _) in signatures)
-            {
-                if (sb <= beat + 1e-9)
-                    m = (int)num;
-            }
-            return Math.Clamp(m, 1, 16);
-        }
-
-        var redPoints = new Dictionary<double, (double BeatLength, int Meter)>();
-        foreach (var (beat, bpm) in engine.Bpms)
-        {
-            var tMs = (engine.TimeAt(beat, SmEventTag.Bpm) / rate + pad) * 1000.0;
-            redPoints[tMs] = (60000.0 / (bpm * rate), MeterAt(beat));
-        }
-
-        foreach (var (beat, _) in engine.Stops)
-        {
-            var tMs = (engine.TimeAt(beat, SmEventTag.StopEnd) / rate + pad) * 1000.0;
-            redPoints[tMs] = (60000.0 / (engine.BpmAt(beat) * rate), MeterAt(beat));
-        }
-
-        foreach (var (beat, _) in engine.Delays)
-        {
-            var tMs = (engine.TimeAt(beat, SmEventTag.DelayEnd) / rate + pad) * 1000.0;
-            redPoints[tMs] = (60000.0 / (engine.BpmAt(beat) * rate), MeterAt(beat));
-        }
-
-        foreach (var (beat, len) in engine.Warps)
-        {
-            var endBeat = SmNoteData.RoundToTick(beat + len);
-            var tMs = (engine.TimeAt(endBeat) / rate + pad) * 1000.0;
-            redPoints[tMs] = (60000.0 / (engine.BpmAt(endBeat) * rate), MeterAt(endBeat));
-        }
-
         if (engine.Stops.Count > 0 || engine.Delays.Count > 0 || engine.Warps.Count > 0)
             warnings.Add("Stops/delays/warps baked into note timestamps; mania has no identical native pause/warp scrolling");
-        if (signatures.Any(s => Math.Abs(s.Denom - 4.0) > 1e-6))
-            warnings.Add("Time-signature denominator has no direct mania equivalent; barlines may differ");
-
-        foreach (var (sigBeat, _, _) in signatures)
-        {
-            var b = SmNoteData.RoundToTick(sigBeat);
-            var tMs = (engine.TimeAt(b) / rate + pad) * 1000.0;
-            redPoints[tMs] = (60000.0 / (engine.BpmAt(b) * rate), MeterAt(b));
-        }
-
-        var timingSorted = new List<(double TimeMs, string Line)>();
-        foreach (var (t, (bl, m)) in redPoints)
-        {
-            timingSorted.Add((t, string.Format(CultureInfo.InvariantCulture, "{0:F6},{1:F9},{2},1,0,100,1,0", t, bl, m)));
-        }
-
-        var scrolls = SmTimingEngine.ParseBeatValues(source.GetValueOrDefault("SCROLLS"));
-        if (scrolls.Count == 0)
-            scrolls.Add((0.0, 1.0));
-
-        var speeds = new List<(double Beat, double Ratio)>();
-        var speedsRaw = NullIfEmpty(source.GetValueOrDefault("SPEEDS")) ?? "0=1=0=0";
-        foreach (var spEntry in speedsRaw.Split(','))
-        {
-            if (string.IsNullOrWhiteSpace(spEntry))
-                continue;
-            var spParts = spEntry.Trim().Split('=');
-            if (spParts.Length < 3)
-                continue;
-            var b = ParseFinite(spParts[0], "speed beat");
-            var ratio = ParseFinite(spParts[1], "speed ratio");
-            var duration = ParseFinite(spParts[2], "speed duration");
-            if (Math.Abs(duration) > 1e-9)
-            {
-                if (!approximate)
-                    throw new ArgumentException("Animated speed ramps have no exact mania SV equivalent; enable approximations.");
-                warnings.Add("Animated speed ramp approximated as an instantaneous SV change");
-            }
-            speeds.Add((SmNoteData.RoundToTick(b), ratio));
-        }
-
-        var svBeats = new SortedSet<double>(scrolls.Select(s => s.Beat).Concat(speeds.Select(s => s.Beat)));
-        foreach (var beat in svBeats)
-        {
-            var scroll = scrolls.LastOrDefault(s => s.Beat <= beat + 1e-9).Value;
-            if (scrolls.All(s => s.Beat > beat + 1e-9)) scroll = 1.0;
-
-            var speed = speeds.Any(s => s.Beat <= beat + 1e-9)
-                ? speeds.Last(s => s.Beat <= beat + 1e-9).Ratio
-                : 1.0;
-
-            var svRatio = scroll * speed;
-            if (svRatio < 0.1 || svRatio > 10.0)
-            {
-                if (!approximate)
-                    throw new ArgumentException("Zero/reverse/extreme scrolling cannot be preserved in stable mania; enable approximations.");
-                warnings.Add("Zero/reverse/extreme scroll multiplier omitted");
-                continue;
-            }
-
-            var tMs = (engine.TimeAt(beat) / rate + pad) * 1000.0;
-            timingSorted.Add((tMs, string.Format(CultureInfo.InvariantCulture, "{0:F6},{1:F9},4,1,0,100,0,0", tMs, -100.0 / svRatio)));
-        }
-
-        timingSorted.Sort((a, b) => a.TimeMs.CompareTo(b.TimeMs));
+        var timingLines = BuildOsuTimingLines(engine, source, rate, pad, approximate, normalizeBpm, warnings,
+            out var firstBpmTimingLine);
 
         var folder = Path.GetDirectoryName(entry.Path) ?? "";
         var music = NullIfEmpty(chart.GetTag("MUSIC")) ?? NullIfEmpty(song.GetTag("MUSIC"));
@@ -475,9 +380,185 @@ public static class StepManiaConverter
             effOd,
             effHp,
             objects,
-            timingSorted.Select(x => x.Line).ToList(),
+            timingLines,
             warnings,
-            0.5);
+            0.5)
+        {
+            NormalizationTimingLine = firstBpmTimingLine
+        };
+    }
+
+    private static List<string> BuildOsuTimingLines(
+        SmTimingEngine engine, IReadOnlyDictionary<string, string> source,
+        double rate, double pad, bool approximate, bool normalizeBpm, List<string> warnings,
+        out string? firstBpmTimingLine)
+    {
+        firstBpmTimingLine = null;
+        var signatures = ParseTimeSignatures(source.GetValueOrDefault("TIMESIGNATURES"));
+        int MeterAt(double beat)
+        {
+            var m = 4;
+            foreach (var (sb, num, _) in signatures)
+            {
+                if (sb <= beat + 1e-9)
+                    m = (int)num;
+            }
+            return Math.Clamp(m, 1, 16);
+        }
+
+        var (firstBeat, firstBpm) = engine.Bpms[0];
+        var firstTimeMs = (engine.TimeAt(firstBeat, SmEventTag.Bpm) / rate + pad) * 1000.0;
+        var firstLine = FormatBpmTimingLine(firstTimeMs, 60000.0 / (firstBpm * rate), MeterAt(firstBeat));
+
+        if (normalizeBpm)
+        {
+            warnings.Add(NormalizedBpmMessage(firstBpm * rate));
+            return [firstLine];
+        }
+
+        var redPoints = new Dictionary<double, (double BeatLength, int Meter)>();
+        foreach (var (beat, bpm) in engine.Bpms)
+        {
+            var tMs = (engine.TimeAt(beat, SmEventTag.Bpm) / rate + pad) * 1000.0;
+            redPoints[tMs] = (60000.0 / (bpm * rate), MeterAt(beat));
+        }
+
+        foreach (var (beat, _) in engine.Stops)
+        {
+            var tMs = (engine.TimeAt(beat, SmEventTag.StopEnd) / rate + pad) * 1000.0;
+            redPoints[tMs] = (60000.0 / (engine.BpmAt(beat) * rate), MeterAt(beat));
+        }
+
+        foreach (var (beat, _) in engine.Delays)
+        {
+            var tMs = (engine.TimeAt(beat, SmEventTag.DelayEnd) / rate + pad) * 1000.0;
+            redPoints[tMs] = (60000.0 / (engine.BpmAt(beat) * rate), MeterAt(beat));
+        }
+
+        foreach (var (beat, len) in engine.Warps)
+        {
+            var endBeat = SmNoteData.RoundToTick(beat + len);
+            var tMs = (engine.TimeAt(endBeat) / rate + pad) * 1000.0;
+            redPoints[tMs] = (60000.0 / (engine.BpmAt(endBeat) * rate), MeterAt(endBeat));
+        }
+
+        if (signatures.Any(s => Math.Abs(s.Denom - 4.0) > 1e-6))
+            warnings.Add("Time-signature denominator has no direct mania equivalent; barlines may differ");
+
+        foreach (var (sigBeat, _, _) in signatures)
+        {
+            var b = SmNoteData.RoundToTick(sigBeat);
+            var tMs = (engine.TimeAt(b) / rate + pad) * 1000.0;
+            redPoints[tMs] = (60000.0 / (engine.BpmAt(b) * rate), MeterAt(b));
+        }
+
+        var timingSorted = new List<(double TimeMs, double BeatLength, bool IsBpm, string Line)>();
+        foreach (var (t, (bl, m)) in redPoints)
+            timingSorted.Add((t, bl, true, FormatBpmTimingLine(t, bl, m)));
+
+        var scrolls = SmTimingEngine.ParseBeatValues(source.GetValueOrDefault("SCROLLS"));
+        if (scrolls.Count == 0)
+            scrolls.Add((0.0, 1.0));
+
+        var speeds = new List<(double Beat, double Ratio)>();
+        var speedsRaw = NullIfEmpty(source.GetValueOrDefault("SPEEDS")) ?? "0=1=0=0";
+        foreach (var spEntry in speedsRaw.Split(','))
+        {
+            if (string.IsNullOrWhiteSpace(spEntry))
+                continue;
+            var spParts = spEntry.Trim().Split('=');
+            if (spParts.Length < 3)
+                continue;
+            var b = ParseFinite(spParts[0], "speed beat");
+            var ratio = ParseFinite(spParts[1], "speed ratio");
+            var duration = ParseFinite(spParts[2], "speed duration");
+            if (Math.Abs(duration) > 1e-9)
+            {
+                if (!approximate)
+                    throw new ArgumentException("Animated speed ramps have no exact mania SV equivalent; enable approximations.");
+                warnings.Add("Animated speed ramp approximated as an instantaneous SV change");
+            }
+            speeds.Add((SmNoteData.RoundToTick(b), ratio));
+        }
+
+        var svBeats = new SortedSet<double>(scrolls.Select(s => s.Beat).Concat(speeds.Select(s => s.Beat)));
+        foreach (var beat in svBeats)
+        {
+            var scroll = scrolls.LastOrDefault(s => s.Beat <= beat + 1e-9).Value;
+            if (scrolls.All(s => s.Beat > beat + 1e-9)) scroll = 1.0;
+
+            var speed = speeds.Any(s => s.Beat <= beat + 1e-9)
+                ? speeds.Last(s => s.Beat <= beat + 1e-9).Ratio
+                : 1.0;
+
+            var svRatio = scroll * speed;
+            if (svRatio < 0.1 || svRatio > 10.0)
+            {
+                if (!approximate)
+                    throw new ArgumentException("Zero/reverse/extreme scrolling cannot be preserved in stable mania; enable approximations.");
+                warnings.Add("Zero/reverse/extreme scroll multiplier omitted");
+                continue;
+            }
+
+            var tMs = (engine.TimeAt(beat) / rate + pad) * 1000.0;
+            var beatLength = -100.0 / svRatio;
+            timingSorted.Add((tMs, beatLength, false,
+                string.Format(CultureInfo.InvariantCulture, "{0:F6},{1:F9},4,1,0,100,0,0", tMs, beatLength)));
+        }
+
+        timingSorted.Sort((a, b) => a.TimeMs.CompareTo(b.TimeMs));
+        if (HasUncompensatedBpmChange(timingSorted))
+            firstBpmTimingLine = firstLine;
+
+        return timingSorted.Select(x => x.Line).ToList();
+    }
+
+    private static string FormatBpmTimingLine(double timeMs, double beatLength, int meter) =>
+        string.Format(CultureInfo.InvariantCulture, "{0:F6},{1:F9},{2},1,0,100,1,0", timeMs, beatLength, meter);
+
+    private static string NormalizedBpmMessage(double bpm) => FormattableString.Invariant(
+        $"Normalized to {bpm:0.###} BPM with no SV. Editor snapping and barlines follow the first BPM.");
+
+    private static bool HasUncompensatedBpmChange(
+        List<(double TimeMs, double BeatLength, bool IsBpm, string Line)> timing)
+    {
+        static bool Differs(double a, double b) => Math.Abs(a - b) > Math.Max(a, b) * 1e-6;
+
+        var bpm = 0.0;
+        var multiplier = 1.0;
+        for (var i = 0; i < timing.Count;)
+        {
+            var time = Math.Round(timing[i].TimeMs, 6);
+            double? nextBpm = null;
+            double? nextMultiplier = null;
+            // A red line resets SV to 1×. A green line at the same timestamp overrides that reset.
+            do
+            {
+                var point = timing[i++];
+                if (point.IsBpm)
+                    nextBpm = 60000.0 / point.BeatLength;
+                else
+                    nextMultiplier = -100.0 / point.BeatLength;
+            }
+            while (i < timing.Count && Math.Round(timing[i].TimeMs, 6) == time);
+
+            if (nextBpm is { } changedBpm)
+            {
+                var changedMultiplier = nextMultiplier ?? 1.0;
+                if (bpm > 0 && Differs(bpm, changedBpm) &&
+                    Differs(bpm * multiplier, changedBpm * changedMultiplier))
+                    return true;
+
+                bpm = changedBpm;
+                multiplier = changedMultiplier;
+            }
+            else if (nextMultiplier is { } sv)
+            {
+                multiplier = sv;
+            }
+        }
+
+        return false;
     }
 
     public static OsuToSmModel BuildOsuToSmModel(
@@ -703,7 +784,8 @@ public static class StepManiaConverter
     public static async Task<ConversionBatchResult> ConvertBatchAsync(
         ConversionBatchRequest request,
         IProgress<(double Fraction, string Message)>? progress = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        Func<IReadOnlyList<ConversionCatalogEntry>, Task<bool>>? confirmBpmNormalization = null)
     {
         if (request.MinimumHoldMs is < 0 or > 1000)
             throw new ArgumentException("Minimum LN length must be between 0 and 1000 ms.");
@@ -747,7 +829,7 @@ public static class StepManiaConverter
             {
                 if (request.Direction == ConversionDirection.SmToOsu)
                 {
-                    var model = BuildSmToOsuModel(info, request.Rate, request.Od, request.Hp, request.Approximate, request.IncludeExternalAssets, request.MinimumHoldMs);
+                    var model = BuildSmToOsuModel(info, request.Rate, request.Od, request.Hp, request.Approximate, request.IncludeExternalAssets, request.MinimumHoldMs, request.NormalizeBpm);
                     if (request.IncludeMsd)
                     {
                         if (model.Keys != 4)
@@ -770,6 +852,25 @@ public static class StepManiaConverter
             progress?.Report((0.35 * (i + 1) / entries.Count, $"Read {info.Title} [{info.Version}]"));
         }
 
+        if (confirmBpmNormalization is not null)
+        {
+            var detected = Enumerable.Range(0, smModels.Count)
+                .Where(index => smModels[index].NormalizationTimingLine is not null)
+                .ToList();
+            ct.ThrowIfCancellationRequested();
+            if (detected.Count > 0 && await confirmBpmNormalization(detected.Select(index => smModels[index].Entry).ToList()))
+            {
+                foreach (var index in detected)
+                {
+                    var model = smModels[index];
+                    var timing = new List<string> { model.NormalizationTimingLine! };
+                    model.Warnings.Add(NormalizedBpmMessage(OsuFile.MainBpm(timing)));
+                    smModels[index] = model with { TimingLines = timing };
+                }
+            }
+            ct.ThrowIfCancellationRequested();
+        }
+
         var isOneX = Math.Abs(request.Rate - 1.0) < 1e-9;
         var work = Path.Combine(Path.GetTempPath(), $"jatotrainer-convert-{Guid.NewGuid():N}");
         Directory.CreateDirectory(work);
@@ -778,19 +879,24 @@ public static class StepManiaConverter
         {
             if (request.Direction == ConversionDirection.SmToOsu)
             {
-                var groups = smModels.GroupBy(m => GetPackDirectory(m.Entry.Path), pathComparer).ToList();
+                var groups = request.SeparatePackSongs
+                    ? smModels.GroupBy(m => Path.GetDirectoryName(m.Entry.Path), pathComparer)
+                        .SelectMany(song => song.GroupBy(m => m.AudioPath, pathComparer))
+                        .Select(group => group.ToList()).ToList()
+                    : smModels.GroupBy(m => GetPackDirectory(m.Entry.Path), pathComparer)
+                        .Select(group => group.ToList()).ToList();
 
                 for (var gIdx = 0; gIdx < groups.Count; gIdx++)
                 {
                     ct.ThrowIfCancellationRequested();
-                    var models = groups[gIdx].ToList();
+                    var models = groups[gIdx];
                     var folder = Path.Combine(work, $"pack-{gIdx}");
                     Directory.CreateDirectory(folder);
                     var failedModels = new HashSet<SmToOsuModel>();
 
                     try
                     {
-                        var pack = Path.GetFileName(groups[gIdx].Key);
+                        var pack = Path.GetFileName(GetPackDirectory(models[0].Entry.Path));
                         if (string.IsNullOrWhiteSpace(pack)) pack = "StepMania pack";
                         var mediaCache = new Dictionary<(string Audio, double Pad), string>();
                         var backgrounds = new Dictionary<string, string>(pathComparer);
@@ -929,7 +1035,10 @@ public static class StepManiaConverter
                         if (hashes.Count == 0)
                             continue;
 
-                        var label = RateBuilder.SafeName(pack).Trim();
+                        var packageTitle = request.SeparatePackSongs
+                            ? $"{models[0].Entry.Artist} - {models[0].Entry.Title}"
+                            : pack;
+                        var label = RateBuilder.SafeName(packageTitle).Trim();
                         if (label.Length > 100) label = label[..100];
                         if (string.IsNullOrWhiteSpace(label)) label = "StepMania pack";
                         var rateSuffix = isOneX ? "" : $" x{RateBuilder.FormatRate(request.Rate)}";
@@ -963,6 +1072,12 @@ public static class StepManiaConverter
                         paths.Add(archivePath);
                         if (created) newPackages.Add(archivePath);
                         else warnings.Add($"Reused identical pack: {Path.GetFileName(archivePath)}");
+
+                        if (request.SeparatePackSongs)
+                        {
+                            progress?.Report((0.35 + 0.65 * (gIdx + 1) / groups.Count, $"Saved {packageTitle}"));
+                            continue;
+                        }
 
                         try
                         {

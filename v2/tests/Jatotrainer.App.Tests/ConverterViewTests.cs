@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using Avalonia.Headless.XUnit;
 using Jatotrainer.App.ViewModels;
@@ -22,6 +23,46 @@ public static class TestAppBuilder
 
 public sealed class ConverterViewTests
 {
+    [AvaloniaFact]
+    public async Task RecentOszImportsHaveGreenBackgroundsInConvertAndPackMaker()
+    {
+        var normal = new BeatmapInfo { Path = "existing.osu", Title = "Existing" };
+        var imported = new BeatmapInfo { Path = "imported.osu", Title = "Imported", IsRecentImport = true };
+        Task<(List<BeatmapInfo>, List<string>)?> Import() => Task.FromResult<(List<BeatmapInfo>, List<string>)?>(([imported], []));
+        var draft = Path.Combine(Path.GetTempPath(), $"jatotrainer-highlight-{Guid.NewGuid():N}.json");
+        var converter = new StepManiaViewModel { ImportOszHandler = Import, Direction = ConversionDirection.OsuToSm };
+        var pack = new PackViewModel(draft) { ImportOszHandler = Import };
+
+        converter.UpdateContext(null, null, [normal]);
+        pack.UpdateContext(null, null, [normal], null);
+        pack.AddMap(normal);
+        await converter.ImportSourceCommand.ExecuteAsync(null);
+        await pack.ImportOszCommand.ExecuteAsync(null);
+
+        var window = new Window { Width = 1360, Height = 800 };
+        window.Show();
+        try
+        {
+            void AssertGreenRows(Control view, int count)
+            {
+                window.Content = view;
+                window.UpdateLayout();
+                var highlights = view.GetVisualDescendants().OfType<Border>()
+                    .Where(border => border.Classes.Contains("recentimport")).ToList();
+                Assert.Equal(count, highlights.Count);
+                Assert.All(highlights, border =>
+                {
+                    var color = Assert.IsAssignableFrom<ISolidColorBrush>(border.Background).Color;
+                    Assert.True(color.G > color.R && color.G > color.B);
+                });
+            }
+
+            AssertGreenRows(new StepManiaView { DataContext = converter }, 1);
+            AssertGreenRows(new PackView { DataContext = pack }, 2);
+        }
+        finally { window.Close(); converter.Dispose(); File.Delete(draft); }
+    }
+
     [AvaloniaFact]
     public async Task FailurePopupIsVisibleAndMeterControlIsGone()
     {
@@ -49,6 +90,30 @@ public sealed class ConverterViewTests
             Assert.False(view.FindControl<Border>("ConversionWarning")!.IsVisible);
         }
         finally { window.Close(); vm.Dispose(); }
+    }
+
+    [AvaloniaFact]
+    public async Task BpmPromptListsDifficultiesAndReturnsEachButtonChoice()
+    {
+        var owner = new Window();
+        owner.Show();
+        try
+        {
+            foreach (var normalize in new[] { false, true })
+            {
+                var dialog = new BpmNormalizationWindow([
+                    new ConversionCatalogEntry { Path = "sample.ssc", Artist = "Artist", Title = "Song", Version = "Hard" }
+                ]);
+                var result = dialog.ShowDialog<bool>(owner);
+                Assert.False(result.IsCompleted);
+                var chartList = dialog.FindControl<ItemsControl>("DetectedCharts")!;
+                Assert.Equal("Artist - Song [Hard] · 4K\nsample.ssc · Difficulty 1", Assert.Single(chartList.ItemsSource!.Cast<string>()));
+                var button = dialog.FindControl<Button>(normalize ? "FirstBpmButton" : "KeepTimingButton")!;
+                button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal(normalize, await result);
+            }
+        }
+        finally { owner.Close(); }
     }
 
     [AvaloniaFact]
@@ -119,19 +184,21 @@ public sealed class ConverterViewTests
             Assert.Single(vm.VisibleItems);
             Assert.Equal(1, vm.SelectedCount);
             vm.VisibleItems[0].IsSelected = false;
-            Assert.Equal(1, vm.SelectedCount);
+            Assert.Equal(0, vm.SelectedCount);
             // The native memory reader supplies folder/file rather than an absolute chart path.
             vm.UpdateContext(Path.GetDirectoryName(folder), null);
             await vm.ObserveOsuSelectionAsync(selection with { Path = null, Folder = Path.GetFileName(folder), File = "test.osu" });
             Assert.Contains("Follow test", vm.FollowedTitle);
-            Assert.Equal(1, vm.SelectedCount);
-            vm.IncludeFollowedChart = false;
             Assert.Equal(0, vm.SelectedCount);
-            vm.IncludeFollowedChart = true;
+            Assert.True(vm.AddFollowedChartCommand.CanExecute(null));
+            vm.AddFollowedChartCommand.Execute(null);
+            vm.AddFollowedChartCommand.Execute(null);
+            Assert.Single(vm.VisibleItems);
+            Assert.Equal(1, vm.SelectedCount);
             vm.FollowOsu = false;
-            Assert.Equal(0, vm.SelectedCount);
-            vm.FollowOsu = true;
+            Assert.False(vm.AddFollowedChartCommand.CanExecute(null));
             Assert.Equal(1, vm.SelectedCount);
+            vm.FollowOsu = true;
             vm.SelectNoneCommand.Execute(null);
             Assert.Equal(0, vm.SelectedCount);
             await vm.ObserveOsuSelectionAsync(null);

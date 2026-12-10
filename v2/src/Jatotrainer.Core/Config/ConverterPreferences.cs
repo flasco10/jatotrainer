@@ -9,7 +9,6 @@ public sealed class ConverterPreferences
     public int DefaultOptionsVersion { get; set; }
     public ConversionDirection Direction { get; set; }
     public bool FollowOsu { get; set; } = true;
-    public bool IncludeFollowedChart { get; set; } = true;
     public ConverterProfile SmToOsu { get; set; } = new()
     {
         OutputPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads")
@@ -23,6 +22,7 @@ public sealed class ConverterProfile
     public string OutputPath { get; set; } = "";
     public string FilterText { get; set; } = "";
     public bool RemoveMiniHolds { get; set; }
+    public bool SeparatePackSongs { get; set; }
     public string MinimumHoldText { get; set; } = "50";
     public string OdText { get; set; } = "8";
     public string HpText { get; set; } = "5";
@@ -36,4 +36,5 @@ public sealed class ConverterProfile
     public List<ConverterCatalogSelection> Catalog { get; set; } = new();
 }
 
-public sealed record ConverterCatalogSelection(ConversionCatalogEntry Entry, bool IsSelected);
+public sealed record ConverterCatalogSelection(
+    ConversionCatalogEntry Entry, bool IsSelected, bool FromLibrary = false, bool Pinned = false);

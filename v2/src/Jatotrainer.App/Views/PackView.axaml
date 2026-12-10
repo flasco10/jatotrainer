@@ -23,7 +23,11 @@
             BorderBrush="{StaticResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="{StaticResource RadiusPanel}" Padding="12">
       <Grid RowDefinitions="Auto,Auto,*,Auto">
         <StackPanel Grid.Row="0" Margin="0,0,0,8" Spacing="6">
-          <TextBlock Text="Add charts to pack" FontSize="14" FontWeight="Bold" />
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Text="Add charts to pack" FontSize="14" FontWeight="Bold" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Classes="subtle" Content="Import…" Command="{Binding ImportOszCommand}"
+                    ToolTip.Tip="Select .osz packages and add their osu!mania difficulties to the pack." />
+          </Grid>
           <Grid ColumnDefinitions="*,Auto">
             <TextBox Grid.Column="0" Margin="0,0,6,0" Watermark="Search maps…" Text="{Binding LibrarySearchText}" />
             <ComboBox Grid.Column="1" Width="112" ItemsSource="{Binding KeyFilters}" SelectedItem="{Binding SelectedKeyFilter}" />
@@ -69,15 +73,17 @@
           </ListBox.ItemsPanel>
           <ListBox.ItemTemplate>
             <DataTemplate x:DataType="models:BeatmapInfo">
-              <StackPanel Margin="4,3" Spacing="1">
-                <TextBlock Text="{Binding ArtistTitle}" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis" />
-                <Grid ColumnDefinitions="Auto,Auto,*" Margin="0,1,0,0">
-                  <TextBlock Grid.Column="0" Text="{Binding KeysLabel}" FontSize="10.5" Foreground="#38bdf8" FontWeight="SemiBold" Margin="0,0,6,0" />
-                  <TextBlock Grid.Column="1" Text="{Binding BpmLabel, StringFormat='{}{0} BPM'}" FontSize="10.5" Foreground="#fde68a" Margin="0,0,6,0" />
-                  <TextBlock Grid.Column="2" FontSize="10.5" Foreground="#94a3b8" TextTrimming="CharacterEllipsis"
-                             Text="{Binding DetailLine}" />
-                </Grid>
-              </StackPanel>
+              <Border Classes.recentimport="{Binding IsRecentImport}" CornerRadius="6" Padding="4,3">
+                <StackPanel Spacing="1">
+                  <TextBlock Text="{Binding ArtistTitle}" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis" />
+                  <Grid ColumnDefinitions="Auto,Auto,*" Margin="0,1,0,0">
+                    <TextBlock Grid.Column="0" Text="{Binding KeysLabel}" FontSize="10.5" Foreground="#38bdf8" FontWeight="SemiBold" Margin="0,0,6,0" />
+                    <TextBlock Grid.Column="1" Text="{Binding BpmLabel, StringFormat='{}{0} BPM'}" FontSize="10.5" Foreground="#fde68a" Margin="0,0,6,0" />
+                    <TextBlock Grid.Column="2" FontSize="10.5" Foreground="#94a3b8" TextTrimming="CharacterEllipsis"
+                               Text="{Binding DetailLine}" />
+                  </Grid>
+                </StackPanel>
+              </Border>
             </DataTemplate>
           </ListBox.ItemTemplate>
         </ListBox>
@@ -155,7 +161,7 @@
             <ItemsControl x:Name="PackQueue" ItemsSource="{Binding Entries}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:PackEntryItem">
-                  <Border Margin="0,0,0,8" Classes="queuecard">
+                  <Border Margin="0,0,0,8" Classes="queuecard" Classes.recentimport="{Binding IsRecentImport}">
                     <Border.KeyBindings>
                       <KeyBinding Gesture="Ctrl+Up" Command="{Binding MoveUpCommand}" />
                       <KeyBinding Gesture="Ctrl+Down" Command="{Binding MoveDownCommand}" />

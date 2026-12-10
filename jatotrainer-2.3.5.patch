@@ -1,0 +1,1934 @@
+diff --git a/README.md b/README.md
+index 55262bb..e83c13b 100644
+--- a/README.md
++++ b/README.md
+@@ -100,14 +100,14 @@ Double-click maps to add them (same key count only). Set a rate and a break for
+ 
+ Same name with a different difficulty name adds another difficulty to the same marathon. If that difficulty already exists, you get an Overwrite button.
+ 
+-## StepMania
++## Convert
+ 
+ Converts between osu!mania and StepMania (`.sm`, `.ssc`), one chart or a whole folder. Anything that doesn't convert exactly shows up in the log.
+ 
+ Each direction remembers its own source, scanned charts, checked selections, filter, destination and conversion options. These settings survive restarts and app updates in the existing user settings file.
+ 
+-- **.sm / .ssc → .osz:** select a StepMania pack laid out as `Pack/Song/chart.ssc` (or a Songs folder containing several packs). Each pack exports as one flat `.osz` with the selected charts and their individual audio and artwork. **Open in osu!** sends the archive to osu!stable for import into Songs. Repeat exports with the same contents reuse the existing archive.
+-- **.osu → .ssc:** choose a StepMania pack folder; each beatmap set is exported into its own song folder with its assets. **Follow osu!** adds the mania chart selected in osu!stable through a beatmap card at the bottom of the list. Uncheck **Include chart** to convert only the manually selected entries. The card slides in and out when switching direction.
++- **.sm / .ssc → .osz:** select a StepMania pack laid out as `Pack/Song/chart.ssc` (or a Songs folder containing several packs). Each pack exports as one `.osz` plus a collection file by default. Enable **Export each song separately** for one `.osz` per song. **Open in osu!** sends the archive to osu!stable for import into Songs. Repeat exports with the same contents reuse the existing archive.
++- **.osu → .ssc:** choose a StepMania pack folder; each beatmap set is exported into its own song folder with its assets. The chart list uses the same loaded osu! library as Rates, Pack and Marathon. The **Follow osu!** card shows the chart selected in osu!stable. Click **ADD** on the card to put that difficulty at the top of the list, already checked.
+ 
+ For **.sm / .ssc → .osz**, **Add MSD to difficulty name** rates 4K charts with a bundled Etterna calculator. Choose **0.72.3** (default), **0.73.0**, or **0.75.0**. The 0.75.0 option shows a warning that it is not recommended for chordjack. Other key counts export without MSD and show a warning.
+ 
+@@ -117,11 +117,13 @@ Choose **Prefix**, **Suffix**, or **Custom template** to place the rating. Templ
+ 
+ Both converter directions export at 1.0×. OD and HP are available for osu!mania output. Enable **Remove mini LNs** to turn holds shorter than the entered millisecond threshold into taps at their original start times. The setting starts off, with 50 ms prefilled, and is saved separately for each direction.
+ 
++When exporting to osu!mania, the converter checks whether BPM changes would alter scroll speed. If so, it lists the affected difficulties and asks whether to keep just their first BPM. **Yes** removes later BPMs and inherited scroll changes from those difficulties. Their editor grid and barlines then follow the first BPM. **No** keeps their converted timing and scroll changes. Either choice preserves note and hold timestamps.
++
+ **Include external attachments within pack** and **Allow gameplay approximations** are enabled by default. This update applies the new defaults once to existing converter profiles; subsequent changes remain saved. The SM Meter control has been removed, and exported StepMania charts use the converter's standard meter value.
+ 
+ If an export fails, a warning panel appears above the export button with the error details and relevant recovery advice. Timing-drift failures recommend disabling **Strict sync**; note collisions and unsupported keysounds receive different advice. **Apply suggested options** changes only the recommended options and leaves the retry to you. Successful exports from a partially failed batch remain available.
+ 
+-Use **Rescan** after adding or moving source charts to refresh the saved list.
++**Import…** accepts multiple `.osz` packages in Pack Maker and in osu!mania → StepMania. Imported mania difficulties go to the top of the list and are ready to build or convert.
+ 
+ ![StepMania tab](docs/screenshot-stepmania.png)
+ 
+diff --git a/v2/Directory.Build.props b/v2/Directory.Build.props
+index c570859..cfb5d3a 100644
+--- a/v2/Directory.Build.props
++++ b/v2/Directory.Build.props
+@@ -4,7 +4,7 @@
+     <Nullable>enable</Nullable>
+     <ImplicitUsings>enable</ImplicitUsings>
+     <LangVersion>latest</LangVersion>
+-    <Version>2.3.2</Version>
++    <Version>2.3.5</Version>
+     <Product>Jatotrainer</Product>
+   </PropertyGroup>
+ </Project>
+diff --git a/v2/installer.iss b/v2/installer.iss
+index 49e401f..1041da8 100644
+--- a/v2/installer.iss
++++ b/v2/installer.iss
+@@ -3,7 +3,7 @@
+ ; Build: publish-win-x64.ps1 first, then ISCC v2\installer.iss (CI passes /DAppVersion=<tag>).
+ #define AppName "jatotrainer"
+ #ifndef AppVersion
+-  #define AppVersion "2.3.2"
++  #define AppVersion "2.3.5"
+ #endif
+ ; Only for local install tests: a different AppId keeps a test install apart from the real one.
+ #ifndef AppIdGuid
+diff --git a/v2/src/Jatotrainer.App/Controls/ExportArrow.cs b/v2/src/Jatotrainer.App/Controls/ExportArrow.cs
+new file mode 100644
+index 0000000..7f857b8
+--- /dev/null
++++ b/v2/src/Jatotrainer.App/Controls/ExportArrow.cs
+@@ -0,0 +1,71 @@
++using System.Diagnostics;
++using Avalonia;
++using Avalonia.Controls;
++using Avalonia.Media;
++using Avalonia.Threading;
++
++namespace Jatotrainer.App.Controls;
++
++public sealed class ExportArrow : Control
++{
++    private const double Length = 76;
++    private const double ArriveSeconds = 0.29;
++    private const double LeaveSeconds = 0.41;
++    private const double DurationSeconds = 1.05;
++    private static readonly Pen Stroke = new(Brushes.White, 1.5, lineCap: PenLineCap.Round);
++    private readonly Stopwatch _clock = new();
++    private readonly DispatcherTimer _timer;
++
++    public ExportArrow()
++    {
++        _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
++        _timer.Tick += (_, _) =>
++        {
++            if (_clock.Elapsed.TotalSeconds >= DurationSeconds)
++                Stop();
++            else
++                InvalidateVisual();
++        };
++        DetachedFromVisualTree += (_, _) => Stop();
++    }
++
++    public void Play()
++    {
++        _clock.Restart();
++        _timer.Start();
++        InvalidateVisual();
++    }
++
++    private void Stop()
++    {
++        _clock.Stop();
++        _timer.Stop();
++        InvalidateVisual();
++    }
++
++    public override void Render(DrawingContext context)
++    {
++        base.Render(context);
++        if (!_clock.IsRunning) return;
++
++        var elapsed = _clock.Elapsed.TotalSeconds;
++        const double restingX = 8;
++        var tail = restingX;
++        if (elapsed < ArriveSeconds)
++        {
++            var remaining = 1 - elapsed / ArriveSeconds;
++            tail -= (Length + restingX) * remaining * remaining;
++        }
++        else if (elapsed > LeaveSeconds)
++        {
++            var progress = (elapsed - LeaveSeconds) / (DurationSeconds - LeaveSeconds);
++            tail += (Bounds.Width - restingX + 2) * progress * progress;
++        }
++
++        var y = Bounds.Height / 2;
++        var tip = new Point(tail + Length, y);
++        context.DrawLine(Stroke, new Point(tail, y), tip);
++        context.DrawLine(Stroke, tip, new Point(tip.X - 7, y - 5));
++        context.DrawLine(Stroke, tip, new Point(tip.X - 7, y + 5));
++    }
++}
+diff --git a/v2/src/Jatotrainer.App/Jatotrainer.App.csproj b/v2/src/Jatotrainer.App/Jatotrainer.App.csproj
+index 3c824fe..c25223e 100644
+--- a/v2/src/Jatotrainer.App/Jatotrainer.App.csproj
++++ b/v2/src/Jatotrainer.App/Jatotrainer.App.csproj
+@@ -6,7 +6,7 @@
+     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+     <ApplicationIcon>..\..\..\assets\jatotrainer.ico</ApplicationIcon>
+     <!-- The release build passes -p:Version=<tag>; the updater compares GitHub's latest tag with this. -->
+-    <Version>2.3.2</Version>
++    <Version>2.3.5</Version>
+   </PropertyGroup>
+ 
+   <ItemGroup>
+diff --git a/v2/src/Jatotrainer.App/ViewModels/MainViewModel.cs b/v2/src/Jatotrainer.App/ViewModels/MainViewModel.cs
+index 41f610b..eecaf15 100644
+--- a/v2/src/Jatotrainer.App/ViewModels/MainViewModel.cs
++++ b/v2/src/Jatotrainer.App/ViewModels/MainViewModel.cs
+@@ -77,6 +77,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
+     private readonly Dictionary<string, Bitmap?> _bgCache = new(StringComparer.OrdinalIgnoreCase);
+     private readonly List<string> _bgCacheOrder = [];
+     private List<BeatmapInfo> _allMaps = [];
++    private bool _hasLoadedLibrary;
+     private CancellationTokenSource? _searchDebounceCts;
+     private CancellationTokenSource? _followCts;
+     private string? _lastOutputFolder;
+@@ -685,7 +686,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
+         Pack.SendToOsu = Marathon.SendToOsu = StepMania.SendToOsu = SendToOsu;
+         Pack.UpdateContext(SongsDir, FfmpegPath, _allMaps, SelectedMap);
+         Marathon.UpdateContext(SongsDir, FfmpegPath, _allMaps, SelectedMap);
+-        StepMania.UpdateContext(SongsDir, FfmpegPath);
++        StepMania.UpdateContext(SongsDir, FfmpegPath, _hasLoadedLibrary ? _allMaps : null);
+     }
+ 
+     partial void OnSelectedSortOptionChanged(string value) => RefreshList();
+@@ -1168,6 +1169,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
+                 return result;
+             });
+             _allMaps = maps;
++            _hasLoadedLibrary = true;
+             RefreshList();
+             SyncBuildersContext();
+ 
+diff --git a/v2/src/Jatotrainer.App/ViewModels/PackViewModel.cs b/v2/src/Jatotrainer.App/ViewModels/PackViewModel.cs
+index 3ffdda6..f8160eb 100644
+--- a/v2/src/Jatotrainer.App/ViewModels/PackViewModel.cs
++++ b/v2/src/Jatotrainer.App/ViewModels/PackViewModel.cs
+@@ -64,6 +64,10 @@ public sealed partial class PackViewModel : ObservableObject
+ {
+     private readonly string _draftPath;
+     private IReadOnlyList<BeatmapInfo> _allMaps = Array.Empty<BeatmapInfo>();
++    private readonly List<BeatmapInfo> _importedMaps = [];
++    private bool _addingImports;
++    private bool _isImporting;
++    public Func<Task<(List<BeatmapInfo> Maps, List<string> Errors)?>>? ImportOszHandler { get; set; }
+     private string? _songsDir;
+     private string? _ffmpegPath;
+     private string? _lastOutputFolder;
+@@ -102,7 +106,7 @@ public sealed partial class PackViewModel : ObservableObject
+     [ObservableProperty] private bool _hasPendingDraft;
+     [ObservableProperty] private string _pendingDraftSummary = "";
+ 
+-    public string BuildButtonLabel => IsBusy ? "Building Pack…" : $"Build Pack ({Entries.Count} chart{(Entries.Count == 1 ? "" : "s")})";
++    public string BuildButtonLabel => _isImporting ? "Importing…" : IsBusy ? "Building Pack…" : $"Build Pack ({Entries.Count} chart{(Entries.Count == 1 ? "" : "s")})";
+     public bool HasGlobalSelectedMap => GlobalSelectedMap is not null;
+     public bool HasEntries => Entries.Count > 0;
+     public bool IsQueueEmpty => Entries.Count == 0;
+@@ -182,6 +186,7 @@ public sealed partial class PackViewModel : ObservableObject
+         _draftPath = draftPath ?? DraftStore.DraftPath(ConfigStore.ConfigPath, "pack");
+         Entries.CollectionChanged += (_, _) =>
+         {
++            if (_addingImports) return;
+             RenumberEntries();
+             NotifyQueueSummary();
+             BuildPackCommand.NotifyCanExecuteChanged();
+@@ -244,6 +249,7 @@ public sealed partial class PackViewModel : ObservableObject
+     {
+         OnPropertyChanged(nameof(BuildButtonLabel));
+         BuildPackCommand.NotifyCanExecuteChanged();
++        ImportOszCommand.NotifyCanExecuteChanged();
+     }
+ 
+     private void RefreshLibraryFilter()
+@@ -253,21 +259,27 @@ public sealed partial class PackViewModel : ObservableObject
+             ? k
+             : (int?)null;
+ 
+-        IEnumerable<BeatmapInfo> src = _allMaps.Where(m => !m.Generated);
++        var importedPaths = _importedMaps.Select(map => map.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
++        IEnumerable<BeatmapInfo> imports = _importedMaps;
++        IEnumerable<BeatmapInfo> src = _allMaps.Where(m => !m.Generated && !importedPaths.Contains(m.Path));
+         if (keyTarget is { } kt)
++        {
+             src = src.Where(m => m.Keys == kt);
++            imports = imports.Where(m => m.Keys == kt);
++        }
+ 
+         if (!string.IsNullOrEmpty(query))
+         {
+             var terms = query.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+             src = src.Where(m => terms.All(t => m.SearchHaystack.Contains(t, StringComparison.OrdinalIgnoreCase)));
++            imports = imports.Where(m => terms.All(t => m.SearchHaystack.Contains(t, StringComparison.OrdinalIgnoreCase)));
+         }
+ 
+         if (SelectedSortOption != ChartLibrarySorter.Options[0])
+             src = ChartLibrarySorter.Apply(src, SelectedSortOption);
+ 
+         FilteredLibrary.Clear();
+-        foreach (var map in src.Take(250))
++        foreach (var map in imports.Concat(src.Take(250)))
+             FilteredLibrary.Add(map);
+     }
+ 
+@@ -285,6 +297,7 @@ public sealed partial class PackViewModel : ObservableObject
+ 
+     private void OnEntryEdited()
+     {
++        if (_addingImports) return;
+         NotifyQueueSummary();
+         SaveDraftNow();
+     }
+@@ -303,13 +316,63 @@ public sealed partial class PackViewModel : ObservableObject
+             AddMap(SelectedLibraryMap);
+     }
+ 
+-    public void AddMap(BeatmapInfo map)
++    private PackEntryItem CreateEntry(BeatmapInfo map) =>
++        new(map, MoveUp, MoveDown, RemoveItem, OnEntryEdited, LaneStore) { Pitch = DefaultPitch };
++
++    private bool CanImportOsz() => !IsBusy;
++
++    [RelayCommand(CanExecute = nameof(CanImportOsz))]
++    private async Task ImportOszAsync()
+     {
+-        var item = new PackEntryItem(map, MoveUp, MoveDown, RemoveItem, OnEntryEdited, LaneStore)
++        if (ImportOszHandler is null) return;
++
++        _isImporting = true;
++        IsBusy = true;
++        try
+         {
+-            Pitch = DefaultPitch
+-        };
+-        Entries.Add(item);
++            if (await ImportOszHandler() is not { } imported) return;
++
++            var paths = imported.Maps.Select(map => map.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
++            _importedMaps.RemoveAll(map => paths.Contains(map.Path));
++            _importedMaps.InsertRange(0, imported.Maps);
++
++            var queued = Entries.Select(item => item.Info.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
++            _addingImports = true;
++            try
++            {
++                var index = 0;
++                foreach (var map in imported.Maps.Where(map => queued.Add(map.Path)))
++                    Entries.Insert(index++, CreateEntry(map));
++            }
++            finally { _addingImports = false; }
++
++            if (string.IsNullOrWhiteSpace(Creator) && imported.Maps.FirstOrDefault(map => map.Creator != "?") is { } first)
++                Creator = first.Creator;
++            LibrarySearchText = "";
++            SelectedKeyFilter = "All keys";
++            RefreshLibraryFilter();
++            RenumberEntries();
++            NotifyQueueSummary();
++            StatusText = imported.Errors.Count == 0
++                ? $"Imported {imported.Maps.Count} difficulties."
++                : $"Imported {imported.Maps.Count} difficulties. {string.Join(" ", imported.Errors)}";
++            SaveDraftNow();
++        }
++        catch (Exception ex)
++        {
++            StatusText = $"Import failed: {ex.Message}";
++        }
++        finally
++        {
++            _isImporting = false;
++            IsBusy = false;
++            NotifyQueueSummary();
++        }
++    }
++
++    public void AddMap(BeatmapInfo map)
++    {
++        Entries.Add(CreateEntry(map));
+         if (string.IsNullOrWhiteSpace(Creator) && !string.IsNullOrWhiteSpace(map.Creator) && map.Creator != "?")
+             Creator = map.Creator;
+         StatusText = $"Added {map.Artist} - {map.Title} [{map.Version}].";
+diff --git a/v2/src/Jatotrainer.App/ViewModels/StepManiaViewModel.cs b/v2/src/Jatotrainer.App/ViewModels/StepManiaViewModel.cs
+index cce24f0..6ea161e 100644
+--- a/v2/src/Jatotrainer.App/ViewModels/StepManiaViewModel.cs
++++ b/v2/src/Jatotrainer.App/ViewModels/StepManiaViewModel.cs
+@@ -1,6 +1,6 @@
+-using System.Collections.ObjectModel;
+ using System.ComponentModel;
+ using Avalonia.Media.Imaging;
++using Avalonia.Threading;
+ using Jatotrainer.Core.Config;
+ using Jatotrainer.Core.Difficulty;
+ using Jatotrainer.Core.Models;
+@@ -17,14 +17,19 @@ public sealed partial class ConversionCatalogItem : ObservableObject
+ {
+     private readonly Action _onCheckedChanged;
+ 
+-    public ConversionCatalogItem(ConversionCatalogEntry entry, Action onCheckedChanged, bool isSelected = true)
++    public ConversionCatalogItem(ConversionCatalogEntry entry, Action onCheckedChanged, bool isSelected = true,
++        bool fromLibrary = false, bool pinned = false)
+     {
+         Entry = entry;
+         _onCheckedChanged = onCheckedChanged;
+         _isSelected = isSelected;
++        FromLibrary = fromLibrary;
++        Pinned = pinned;
+     }
+ 
+     public ConversionCatalogEntry Entry { get; }
++    public bool FromLibrary { get; }
++    public bool Pinned { get; }
+ 
+     [ObservableProperty] private bool _isSelected;
+ 
+@@ -44,6 +49,8 @@ public sealed partial class ConversionCatalogItem : ObservableObject
+ public sealed partial class StepManiaViewModel : ObservableObject
+ {
+     private readonly List<ConversionCatalogItem> _allItems = new();
++    private IReadOnlyList<BeatmapInfo>? _library;
++    private bool _updatingSelection;
+     private string? _songsDir;
+     private string? _ffmpegPath;
+     private string? _lastOutputFolder;
+@@ -61,11 +68,13 @@ public sealed partial class StepManiaViewModel : ObservableObject
+     private ConversionCatalogEntry? _followedEntry;
+ 
+     [ObservableProperty] private bool _followOsu = true;
+-    [ObservableProperty] private bool _includeFollowedChart = true;
+     [ObservableProperty] private string _followedTitle = "Select a mania chart in osu!";
+     [ObservableProperty] private string _followedMeta = "Follow osu! to add the selected beatmap to this conversion.";
+     [ObservableProperty] private Bitmap? _followedBackground;
+     public string ResultOpenLabel => _resultDirection == ConversionDirection.SmToOsu ? "Open in osu! ↗" : "Open folder ↗";
++    public string SourceHint => IsSmToOsu
++        ? "Choose a StepMania pack folder or chart file."
++        : "Charts from your osu! library appear here. You can also import .osz files.";
+     public string OutputLabel => IsSmToOsu ? "Save .osz packages to" : "StepMania pack folder";
+     [ObservableProperty] private string _followedMsd = "";
+     private string? _followedMsdKey;
+@@ -126,7 +135,6 @@ public sealed partial class StepManiaViewModel : ObservableObject
+         }
+         _savePreferences = save;
+         FollowOsu = preferences.FollowOsu;
+-        IncludeFollowedChart = preferences.IncludeFollowedChart;
+         Direction = preferences.Direction;
+         RestoreProfile();
+         _restoring = false;
+@@ -141,6 +149,7 @@ public sealed partial class StepManiaViewModel : ObservableObject
+         profile.OutputPath = OutputPath;
+         profile.FilterText = FilterText;
+         profile.RemoveMiniHolds = RemoveMiniHolds;
++        profile.SeparatePackSongs = SeparatePackSongs;
+         profile.MinimumHoldText = MinimumHoldText;
+         profile.OdText = OdText;
+         profile.HpText = HpText;
+@@ -151,7 +160,8 @@ public sealed partial class StepManiaViewModel : ObservableObject
+         profile.MsdVersion = MsdVersion;
+         profile.MsdPlacement = MsdPlacement;
+         profile.MsdCustomTemplate = MsdCustomTemplate;
+-        profile.Catalog = _allItems.Select(i => new ConverterCatalogSelection(i.Entry, i.IsSelected)).ToList();
++        profile.Catalog = _allItems.Where(i => !i.FromLibrary || i.IsSelected)
++            .Select(i => new ConverterCatalogSelection(i.Entry, i.IsSelected, i.FromLibrary, i.Pinned)).ToList();
+     }
+ 
+     private void RestoreProfile()
+@@ -159,10 +169,12 @@ public sealed partial class StepManiaViewModel : ObservableObject
+         var p = CurrentProfile;
+         _allItems.Clear();
+         foreach (var item in p.Catalog)
+-            _allItems.Add(new ConversionCatalogItem(item.Entry, OnSelectionCountChanged, item.IsSelected));
++            _allItems.Add(new ConversionCatalogItem(item.Entry, OnSelectionCountChanged, item.IsSelected, item.FromLibrary, item.Pinned));
++        MergeLibrary();
+         SourcePath = p.SourcePath;
+         OutputPath = p.OutputPath;
+         RemoveMiniHolds = p.RemoveMiniHolds;
++        SeparatePackSongs = p.SeparatePackSongs;
+         MinimumHoldText = p.MinimumHoldText;
+         OdText = p.OdText;
+         HpText = p.HpText;
+@@ -184,7 +196,6 @@ public sealed partial class StepManiaViewModel : ObservableObject
+         CaptureProfile(CurrentProfile);
+         _preferences.Direction = Direction;
+         _preferences.FollowOsu = FollowOsu;
+-        _preferences.IncludeFollowedChart = IncludeFollowedChart;
+         _savePreferences?.Invoke();
+     }
+ 
+@@ -192,23 +203,64 @@ public sealed partial class StepManiaViewModel : ObservableObject
+     {
+         base.OnPropertyChanged(e);
+         if (e.PropertyName is nameof(SourcePath) or nameof(OutputPath) or nameof(FilterText)
+-            or nameof(RemoveMiniHolds) or nameof(MinimumHoldText) or nameof(OdText) or nameof(HpText)
++            or nameof(RemoveMiniHolds) or nameof(SeparatePackSongs) or nameof(MinimumHoldText) or nameof(OdText) or nameof(HpText)
+             or nameof(StrictSync) or nameof(Approximate)
+             or nameof(IncludeMsd) or nameof(MsdVersion) or nameof(MsdPlacement) or nameof(MsdCustomTemplate)
+-            or nameof(IncludeExternalAssets) or nameof(FollowOsu) or nameof(IncludeFollowedChart))
++            or nameof(IncludeExternalAssets) or nameof(FollowOsu))
+             SavePreferences();
+     }
+ 
+-    private List<ConversionCatalogEntry> SelectedEntries()
++    private List<ConversionCatalogEntry> SelectedEntries() =>
++        _allItems.Where(i => i.IsSelected).Select(i => i.Entry).ToList();
++
++    public bool CanAddFollowedChart => IsOsuToSm && FollowOsu && !IsBusy && _followedEntry is not null;
++
++    partial void OnFollowOsuChanged(bool value) => RefreshFollowedActions();
++
++    private void RefreshFollowedActions()
++    {
++        OnPropertyChanged(nameof(CanAddFollowedChart));
++        AddFollowedChartCommand.NotifyCanExecuteChanged();
++    }
++
++    [RelayCommand(CanExecute = nameof(CanAddFollowedChart))]
++    private void AddFollowedChart()
+     {
+-        var entries = _allItems.Where(i => i.IsSelected).Select(i => i.Entry).ToList();
+-        if (IsOsuToSm && FollowOsu && IncludeFollowedChart && _followedEntry is not null)
+-            entries.Add(_followedEntry);
+-        return entries.DistinctBy(e => (e.Path, e.ChartIndex)).ToList();
++        if (_followedEntry is { } entry)
++            PinCharts([entry]);
+     }
+ 
+-    partial void OnFollowOsuChanged(bool value) => RefreshSelectionCount();
+-    partial void OnIncludeFollowedChartChanged(bool value) => RefreshSelectionCount();
++    private void PinCharts(IReadOnlyList<ConversionCatalogEntry> entries)
++    {
++        if (entries.Count == 0) return;
++        var paths = entries.Select(entry => entry.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
++        _allItems.RemoveAll(item => paths.Contains(item.Entry.Path));
++        _allItems.InsertRange(0, entries.Select(entry =>
++            new ConversionCatalogItem(entry, OnSelectionCountChanged, pinned: true)));
++        FilterText = "";
++        ApplyFilter();
++        OnSelectionCountChanged();
++    }
++
++    private static ConversionCatalogEntry OsuEntry(BeatmapInfo map) => new()
++    {
++        Path = map.Path, Title = map.Title, Artist = map.Artist, Creator = map.Creator, Version = map.Version,
++        Format = ".osu", Keys = map.Keys, Od = map.Od, Bpm = map.Bpm
++    };
++
++    private void MergeLibrary()
++    {
++        if (!IsOsuToSm || _library is null) return;
++
++        var checkedPaths = _allItems.Where(item => item.FromLibrary && item.IsSelected)
++            .Select(item => item.Entry.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
++        _allItems.RemoveAll(item => item.FromLibrary);
++        var paths = _allItems.Select(item => item.Entry.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
++        foreach (var map in _library)
++            if (paths.Add(map.Path))
++                _allItems.Add(new ConversionCatalogItem(OsuEntry(map), OnSelectionCountChanged,
++                    checkedPaths.Contains(map.Path), fromLibrary: true));
++    }
+ 
+     // Uses the existing osu! poller, independently of the rate changer's follow switch.
+     public async Task ObserveOsuSelectionAsync(OsuSelection? selection)
+@@ -223,7 +275,7 @@ public sealed partial class StepManiaViewModel : ObservableObject
+             FollowedMeta = "Start osu!stable and select a chart to follow it here.";
+             FollowedBackground?.Dispose();
+             FollowedBackground = null;
+-            RefreshSelectionCount();
++            RefreshFollowedActions();
+             return;
+         }
+         _following = true;
+@@ -268,7 +320,7 @@ public sealed partial class StepManiaViewModel : ObservableObject
+             old?.Dispose();
+             FollowedTitle = result.Entry is { } entry ? $"{entry.Artist} - {entry.Title}" : "No mania chart detected";
+             FollowedMeta = result.Entry is { } item ? $"{item.Keys}K · [{item.Version}] · {item.Creator}" : "Select an osu!mania difficulty to convert.";
+-            RefreshSelectionCount();
++            RefreshFollowedActions();
+             await RefreshFollowedMsdAsync(result.Entry is not null ? result.Path : null);
+         }
+         catch (Exception ex) { FollowedMeta = $"Could not read selected chart: {ex.Message}"; }
+@@ -278,10 +330,11 @@ public sealed partial class StepManiaViewModel : ObservableObject
+     public void Dispose()
+     {
+         _disposed = true;
++        ConvertSelectedCommand.Cancel();
+         FollowedBackground?.Dispose();
+     }
+ 
+-    public ObservableCollection<ConversionCatalogItem> VisibleItems { get; } = new();
++    [ObservableProperty] private IReadOnlyList<ConversionCatalogItem> _visibleItems = [];
+ 
+     [ObservableProperty] private ConversionDirection _direction = ConversionDirection.SmToOsu;
+     [ObservableProperty] private string _sourcePath = "";
+@@ -289,6 +342,7 @@ public sealed partial class StepManiaViewModel : ObservableObject
+     [ObservableProperty] private string _filterText = "";
+ 
+     [ObservableProperty] private bool _removeMiniHolds;
++    [ObservableProperty] private bool _separatePackSongs;
+     [ObservableProperty] private string _minimumHoldText = "50";
+     [ObservableProperty] private string _odText = "8";
+     [ObservableProperty] private string _hpText = "5";
+@@ -308,7 +362,7 @@ public sealed partial class StepManiaViewModel : ObservableObject
+     public bool IsSmToOsu => Direction == ConversionDirection.SmToOsu;
+     public bool IsOsuToSm => Direction == ConversionDirection.OsuToSm;
+     public bool IsCatalogEmpty => VisibleItems.Count == 0;
+-    public int SelectedCount => SelectedEntries().Count;
++    public int SelectedCount => _allItems.Count(item => item.IsSelected);
+     public string ConvertButtonLabel => IsBusy
+         ? "Converting…"
+         : IsSmToOsu
+@@ -317,15 +371,24 @@ public sealed partial class StepManiaViewModel : ObservableObject
+ 
+     public Func<Task<string?>>? BrowseFolderHandler { get; set; }
+     public Func<bool, Task<string?>>? BrowseFileHandler { get; set; }
++    public Func<Task<(List<BeatmapInfo> Maps, List<string> Errors)?>>? ImportOszHandler { get; set; }
++    public Func<IReadOnlyList<ConversionCatalogEntry>, Task<bool>>? ConfirmBpmNormalizationHandler { get; set; }
+     public Action? OnSongsExportCompleted { get; set; }
+ 
+     /// <summary>Set by the main view model from the shared "send to osu!" setting.</summary>
+     public bool SendToOsu { get; set; } = true;
+ 
+-    public void UpdateContext(string? songsDir, string? ffmpegPath)
++    public void UpdateContext(string? songsDir, string? ffmpegPath, IReadOnlyList<BeatmapInfo>? library = null)
+     {
+         _songsDir = songsDir;
+         _ffmpegPath = ffmpegPath;
++        if (library is null || ReferenceEquals(library, _library)) return;
++
++        _library = library;
++        if (!IsOsuToSm) return;
++        MergeLibrary();
++        ApplyFilter();
++        RefreshSelectionCount();
+     }
+ 
+     partial void OnDirectionChanging(ConversionDirection value)
+@@ -339,6 +402,8 @@ public sealed partial class StepManiaViewModel : ObservableObject
+         OnPropertyChanged(nameof(IsOsuToSm));
+         OnPropertyChanged(nameof(OutputLabel));
+         OnPropertyChanged(nameof(OutputHint));
++        OnPropertyChanged(nameof(SourceHint));
++        RefreshFollowedActions();
+         if (_restoring) return;
+         _restoring = true;
+         RestoreProfile();
+@@ -359,12 +424,15 @@ public sealed partial class StepManiaViewModel : ObservableObject
+         OnPropertyChanged(nameof(ConvertButtonLabel));
+         ConvertSelectedCommand.NotifyCanExecuteChanged();
+         ScanSourceCommand.NotifyCanExecuteChanged();
++        ImportSourceCommand.NotifyCanExecuteChanged();
++        RefreshFollowedActions();
+         SetDirectionSmToOsuCommand.NotifyCanExecuteChanged();
+         SetDirectionOsuToSmCommand.NotifyCanExecuteChanged();
+     }
+ 
+     private void OnSelectionCountChanged()
+     {
++        if (_updatingSelection) return;
+         RefreshSelectionCount();
+         SavePreferences();
+     }
+@@ -408,14 +476,32 @@ public sealed partial class StepManiaViewModel : ObservableObject
+         }
+     }
+ 
+-    [RelayCommand]
+-    private async Task UseSongsAsSourceAsync()
++    [RelayCommand(CanExecute = nameof(CanScan))]
++    private async Task ImportSourceAsync()
+     {
+-        if (!string.IsNullOrWhiteSpace(_songsDir) && Directory.Exists(_songsDir))
++        if (IsSmToOsu)
+         {
+-            SourcePath = _songsDir;
+-            await ScanSourceAsync();
++            await BrowseSourceFileAsync();
++            return;
+         }
++        if (ImportOszHandler is null) return;
++
++        IsBusy = true;
++        try
++        {
++            if (await ImportOszHandler() is not { } imported) return;
++            PinCharts(imported.Maps.Select(OsuEntry).ToList());
++            ProgressLabel = imported.Maps.Count > 0 ? "Ready to convert" : "Choose charts to convert";
++            StatusText = imported.Errors.Count == 0
++                ? $"Imported {imported.Maps.Count} difficulties."
++                : $"Imported {imported.Maps.Count} difficulties. {imported.Errors.Count} packages could not be imported.";
++            LogText = string.Join(Environment.NewLine, imported.Errors);
++        }
++        catch (Exception ex)
++        {
++            StatusText = $"Import failed: {ex.Message}";
++        }
++        finally { IsBusy = false; }
+     }
+ 
+     [RelayCommand]
+@@ -445,11 +531,20 @@ public sealed partial class StepManiaViewModel : ObservableObject
+         {
+             var dir = Direction;
+             var src = SourcePath;
++            if (dir == ConversionDirection.OsuToSm && _library is not null &&
++                string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(src)), _songsDir, StringComparison.OrdinalIgnoreCase))
++            {
++                StatusText = "Using your loaded osu! library.";
++                return;
++            }
++
+             var (items, errors) = await Task.Run(() => StepManiaConverter.Catalog(src, dir));
+ 
+-            _allItems.Clear();
+-            foreach (var entry in items)
+-                _allItems.Add(new ConversionCatalogItem(entry, OnSelectionCountChanged, isSelected: true));
++            _allItems.RemoveAll(item => !item.Pinned && !item.FromLibrary);
++            var pinnedPaths = _allItems.Where(item => item.Pinned).Select(item => item.Entry.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
++            foreach (var entry in items.Where(entry => !pinnedPaths.Contains(entry.Path)))
++                _allItems.Add(new ConversionCatalogItem(entry, OnSelectionCountChanged));
++            MergeLibrary();
+ 
+             ApplyFilter();
+             OnSelectionCountChanged();
+@@ -474,44 +569,40 @@ public sealed partial class StepManiaViewModel : ObservableObject
+     {
+         var query = (FilterText ?? "").Trim();
+         var terms = query.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+-        VisibleItems.Clear();
+-
+-        foreach (var item in _allItems)
++        VisibleItems = terms.Length == 0 ? _allItems.ToArray() : _allItems.Where(item =>
+         {
+-            if (terms.Length > 0)
+-            {
+-                var hay = $"{item.Entry.Artist} {item.Entry.Title} {item.Entry.Version} {item.Entry.Creator} {item.Entry.Pack}";
+-                if (!terms.All(t => hay.Contains(t, StringComparison.OrdinalIgnoreCase)))
+-                    continue;
+-            }
+-            VisibleItems.Add(item);
+-            if (VisibleItems.Count >= 120)
+-                break;
+-        }
++            var entry = item.Entry;
++            var hay = $"{entry.Artist} {entry.Title} {entry.Version} {entry.Creator} {entry.Pack}";
++            return terms.All(term => hay.Contains(term, StringComparison.OrdinalIgnoreCase));
++        }).ToArray();
+         OnPropertyChanged(nameof(IsCatalogEmpty));
+     }
+ 
+     [RelayCommand]
+     private void SelectAllVisible()
+     {
+-        foreach (var item in VisibleItems)
+-            item.IsSelected = true;
+-        OnSelectionCountChanged();
++        SetSelection(VisibleItems, true);
+     }
+ 
+     [RelayCommand]
+-    private void SelectNone()
++    private void SelectNone() => SetSelection(_allItems, false);
++
++    private void SetSelection(IEnumerable<ConversionCatalogItem> items, bool selected)
+     {
+-        if (IsOsuToSm && FollowOsu) IncludeFollowedChart = false;
+-        foreach (var item in _allItems)
+-            item.IsSelected = false;
++        _updatingSelection = true;
++        try
++        {
++            foreach (var item in items)
++                item.IsSelected = selected;
++        }
++        finally { _updatingSelection = false; }
+         OnSelectionCountChanged();
+     }
+ 
+     private bool CanConvert() => !IsBusy && SelectedCount > 0;
+ 
+     [RelayCommand(CanExecute = nameof(CanConvert))]
+-    private async Task ConvertSelectedAsync()
++    private async Task ConvertSelectedAsync(CancellationToken ct)
+     {
+         var selected = SelectedEntries();
+         if (selected.Count == 0)
+@@ -558,6 +649,7 @@ public sealed partial class StepManiaViewModel : ObservableObject
+                 OutputDir = OutputPath,
+                 Direction = Direction,
+                 MinimumHoldMs = minimumHoldMs,
++                SeparatePackSongs = IsSmToOsu && SeparatePackSongs,
+                 Od = od,
+                 Hp = hp,
+                 StrictSync = StrictSync,
+@@ -575,7 +667,10 @@ public sealed partial class StepManiaViewModel : ObservableObject
+                 ProgressLabel = $"{p.Message} · {(int)Math.Round(p.Fraction * 100)}%";
+             });
+ 
+-            var result = await Task.Run(() => StepManiaConverter.ConvertBatchAsync(req, progress));
++            var confirmBpmNormalization = ConfirmBpmNormalizationHandler;
++            var result = await Task.Run(() => StepManiaConverter.ConvertBatchAsync(req, progress, ct,
++                confirmBpmNormalization is null ? null :
++                    entries => Dispatcher.UIThread.InvokeAsync(() => confirmBpmNormalization(entries))), ct);
+ 
+             var sb = new StringBuilder();
+             if (result.Warnings.Count > 0)
+@@ -630,6 +725,10 @@ public sealed partial class StepManiaViewModel : ObservableObject
+                 ? $"Finished: {result.OutputPaths.Count} export(s), {result.Failures.Count} rejected."
+                 : $"Finished: {result.OutputPaths.Count} export(s) saved to {OutputPath}.";
+         }
++        catch (OperationCanceledException) when (ct.IsCancellationRequested)
++        {
++            ProgressLabel = "Conversion canceled";
++        }
+         catch (Exception ex)
+         {
+             ProgressLabel = "Conversion failed";
+diff --git a/v2/src/Jatotrainer.App/Views/BpmNormalizationWindow.axaml b/v2/src/Jatotrainer.App/Views/BpmNormalizationWindow.axaml
+new file mode 100644
+index 0000000..310fc55
+--- /dev/null
++++ b/v2/src/Jatotrainer.App/Views/BpmNormalizationWindow.axaml
+@@ -0,0 +1,31 @@
++<Window xmlns="https://github.com/avaloniaui"
++        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
++        x:Class="Jatotrainer.App.Views.BpmNormalizationWindow"
++        Title="Normalize BPM?"
++        Icon="avares://Jatotrainer.App/Assets/jatotrainer.ico"
++        WindowStartupLocation="CenterOwner"
++        SizeToContent="Height" Width="560" CanResize="False"
++        Background="{StaticResource BgPanelBrush}">
++  <StackPanel Spacing="12" Margin="20">
++    <TextBlock Text="Keep only the first BPM?" FontSize="18" FontWeight="Bold" />
++    <TextBlock Text="BPM changes affect scroll speed in these difficulties." TextWrapping="Wrap" />
++    <Border Background="{StaticResource BgMainBrush}" BorderBrush="{StaticResource BorderBrushSubtle}"
++            BorderThickness="1" CornerRadius="{StaticResource RadiusCard}" Padding="10,7">
++      <ScrollViewer MaxHeight="220" VerticalScrollBarVisibility="Auto">
++        <ItemsControl x:Name="DetectedCharts">
++          <ItemsControl.ItemTemplate>
++            <DataTemplate x:DataType="x:String">
++              <TextBlock Text="{Binding .}" TextWrapping="Wrap" Margin="0,3,0,3" />
++            </DataTemplate>
++          </ItemsControl.ItemTemplate>
++        </ItemsControl>
++      </ScrollViewer>
++    </Border>
++    <TextBlock Text="Yes removes scroll changes from the listed difficulties and keeps the notes in sync with the audio. No keeps their BPM changes and scroll effects."
++               Foreground="#94a3b8" TextWrapping="Wrap" />
++    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
++      <Button x:Name="KeepTimingButton" Content="No, keep timing" Classes="subtle" IsCancel="True" Click="KeepTiming" />
++      <Button x:Name="FirstBpmButton" Content="Yes, keep first BPM" Classes="primary" Click="KeepFirstBpm" />
++    </StackPanel>
++  </StackPanel>
++</Window>
+diff --git a/v2/src/Jatotrainer.App/Views/BpmNormalizationWindow.axaml.cs b/v2/src/Jatotrainer.App/Views/BpmNormalizationWindow.axaml.cs
+new file mode 100644
+index 0000000..380d3d6
+--- /dev/null
++++ b/v2/src/Jatotrainer.App/Views/BpmNormalizationWindow.axaml.cs
+@@ -0,0 +1,21 @@
++using Avalonia.Controls;
++using Avalonia.Interactivity;
++using Jatotrainer.Core.Builders;
++
++namespace Jatotrainer.App.Views;
++
++public sealed partial class BpmNormalizationWindow : Window
++{
++    public BpmNormalizationWindow() => InitializeComponent();
++
++    public BpmNormalizationWindow(IReadOnlyList<ConversionCatalogEntry> entries) : this()
++    {
++        DetectedCharts.ItemsSource = entries.Select(entry =>
++            $"{entry.Artist} - {entry.Title} [{entry.Version}] · {entry.Keys}K\n" +
++            $"{Path.GetFileName(entry.Path)} · Difficulty {entry.ChartIndex + 1}").ToList();
++    }
++
++    private void KeepTiming(object? sender, RoutedEventArgs e) => Close(false);
++
++    private void KeepFirstBpm(object? sender, RoutedEventArgs e) => Close(true);
++}
+diff --git a/v2/src/Jatotrainer.App/Views/MainWindow.axaml b/v2/src/Jatotrainer.App/Views/MainWindow.axaml
+index 57aa58f..9ebeda2 100644
+--- a/v2/src/Jatotrainer.App/Views/MainWindow.axaml
++++ b/v2/src/Jatotrainer.App/Views/MainWindow.axaml
+@@ -130,7 +130,7 @@
+                     Command="{Binding SelectTabCommand}" CommandParameter="{x:Static vm:AppTab.Pack}" />
+             <Button Classes="tab" Classes.active="{Binding IsMarathonTab}" Content="Marathon"
+                     Command="{Binding SelectTabCommand}" CommandParameter="{x:Static vm:AppTab.Marathon}" />
+-            <Button Classes="tab" Classes.active="{Binding IsStepManiaTab}" Content="StepMania"
++            <Button Classes="tab" Classes.active="{Binding IsStepManiaTab}" Content="Convert"
+                     Command="{Binding SelectTabCommand}" CommandParameter="{x:Static vm:AppTab.StepMania}" />
+           </StackPanel>
+         </Border>
+diff --git a/v2/src/Jatotrainer.App/Views/MainWindow.axaml.cs b/v2/src/Jatotrainer.App/Views/MainWindow.axaml.cs
+index d224b8d..542a786 100644
+--- a/v2/src/Jatotrainer.App/Views/MainWindow.axaml.cs
++++ b/v2/src/Jatotrainer.App/Views/MainWindow.axaml.cs
+@@ -2,11 +2,29 @@ using Avalonia;
+ using Avalonia.Controls;
+ using Avalonia.Platform.Storage;
+ using Jatotrainer.App.ViewModels;
++using Jatotrainer.Core.Osu;
++using Jatotrainer.Core.Models;
+ 
+ namespace Jatotrainer.App.Views;
+ 
+ public sealed partial class MainWindow : Window
+ {
++    private async Task<(List<BeatmapInfo> Maps, List<string> Errors)?> ImportOszAsync()
++    {
++        var picked = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
++        {
++            Title = "Import osu! beatmap packages",
++            AllowMultiple = true,
++            FileTypeFilter = [new FilePickerFileType("osu! beatmap packages") { Patterns = ["*.osz"] }]
++        });
++        var paths = picked.Select(file => file.TryGetLocalPath()).OfType<string>().ToList();
++        if (paths.Count == 0) return null;
++
++        var cache = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
++            "jatotrainer", "imports");
++        return await Task.Run(() => OszImporter.Import(paths, cache));
++    }
++
+     private void MsdLayout_SizeChanged(object? sender, SizeChangedEventArgs e)
+     {
+         // Keep the options readable when the library leaves a narrow settings column.
+@@ -143,6 +161,8 @@ public sealed partial class MainWindow : Window
+             return picked.Count > 0 ? picked[0].TryGetLocalPath() : null;
+         };
+ 
++        vm.Pack.ImportOszHandler = vm.StepMania.ImportOszHandler = ImportOszAsync;
++
+         vm.StepMania.BrowseFolderHandler = async () =>
+         {
+             var picked = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+@@ -153,6 +173,9 @@ public sealed partial class MainWindow : Window
+             return picked.Count > 0 ? picked[0].TryGetLocalPath() : null;
+         };
+ 
++        vm.StepMania.ConfirmBpmNormalizationHandler = entries =>
++            IsVisible ? new BpmNormalizationWindow(entries).ShowDialog<bool>(this) : Task.FromResult(false);
++
+         vm.StepMania.BrowseFileHandler = async isSmToOsu =>
+         {
+             var patterns = isSmToOsu ? new[] { "*.ssc", "*.sm" } : new[] { "*.osu" };
+diff --git a/v2/src/Jatotrainer.App/Views/PackView.axaml b/v2/src/Jatotrainer.App/Views/PackView.axaml
+index e045204..9bdad62 100644
+--- a/v2/src/Jatotrainer.App/Views/PackView.axaml
++++ b/v2/src/Jatotrainer.App/Views/PackView.axaml
+@@ -23,7 +23,11 @@
+             BorderBrush="{StaticResource BorderBrushSubtle}" BorderThickness="1" CornerRadius="{StaticResource RadiusPanel}" Padding="12">
+       <Grid RowDefinitions="Auto,Auto,*,Auto">
+         <StackPanel Grid.Row="0" Margin="0,0,0,8" Spacing="6">
+-          <TextBlock Text="Add charts to pack" FontSize="14" FontWeight="Bold" />
++          <Grid ColumnDefinitions="*,Auto">
++            <TextBlock Text="Add charts to pack" FontSize="14" FontWeight="Bold" VerticalAlignment="Center" />
++            <Button Grid.Column="1" Classes="subtle" Content="Import…" Command="{Binding ImportOszCommand}"
++                    ToolTip.Tip="Select .osz packages and add their osu!mania difficulties to the pack." />
++          </Grid>
+           <Grid ColumnDefinitions="*,Auto">
+             <TextBox Grid.Column="0" Margin="0,0,6,0" Watermark="Search maps…" Text="{Binding LibrarySearchText}" />
+             <ComboBox Grid.Column="1" Width="112" ItemsSource="{Binding KeyFilters}" SelectedItem="{Binding SelectedKeyFilter}" />
+diff --git a/v2/src/Jatotrainer.App/Views/StepManiaView.axaml b/v2/src/Jatotrainer.App/Views/StepManiaView.axaml
+index b14db2e..4087ab8 100644
+--- a/v2/src/Jatotrainer.App/Views/StepManiaView.axaml
++++ b/v2/src/Jatotrainer.App/Views/StepManiaView.axaml
+@@ -1,8 +1,25 @@
+ <UserControl xmlns="https://github.com/avaloniaui"
+              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+              xmlns:vm="using:Jatotrainer.App.ViewModels"
++             xmlns:controls="using:Jatotrainer.App.Controls"
+              x:Class="Jatotrainer.App.Views.StepManiaView"
+              x:DataType="vm:StepManiaViewModel">
++  <UserControl.Styles>
++    <Style Selector="Button.followadd">
++      <Setter Property="Background" Value="#253449" />
++      <Setter Property="BorderBrush" Value="#536988" />
++      <Setter Property="CornerRadius" Value="0,13,13,0" />
++      <Setter Property="BorderThickness" Value="1,0,0,0" />
++      <Setter Property="Foreground" Value="#d9e7f9" />
++    </Style>
++    <Style Selector="Border.followcard:pointerover Button.followadd /template/ ContentPresenter#PART_ContentPresenter">
++      <Setter Property="Background" Value="#314c71" />
++    </Style>
++    <Style Selector="Border.followcard Button.followadd:pointerover /template/ ContentPresenter#PART_ContentPresenter">
++      <Setter Property="Background" Value="#3f73be" />
++      <Setter Property="Foreground" Value="White" />
++    </Style>
++  </UserControl.Styles>
+   <Grid ColumnDefinitions="*,390">
+ 
+     <!-- Left: Source & Discovered Charts -->
+@@ -21,20 +38,19 @@
+                       Command="{Binding SetDirectionOsuToSmCommand}" />
+             </StackPanel>
+           </Border>
+-          <Button Grid.Column="1" Classes="subtle" Content="Rescan" Command="{Binding ScanSourceCommand}" Padding="14,6"
+-                  ToolTip.Tip="Folder… and File… load charts straight away; this reloads the current source." />
++          <Button Grid.Column="1" Classes="subtle" Content="Import…" Command="{Binding ImportSourceCommand}" Padding="14,6"
++                  ToolTip.Tip="Import StepMania charts or select multiple .osz packages in osu!mania mode." />
+         </Grid>
+ 
+         <!-- Source Picker -->
+-        <Grid Grid.Row="1" Margin="0,0,0,8" ColumnDefinitions="*,Auto,Auto,Auto" IsEnabled="{Binding !IsBusy}">
++        <Grid Grid.Row="1" Margin="0,0,0,8" ColumnDefinitions="*,Auto,Auto" IsEnabled="{Binding !IsBusy}">
+           <TextBox Grid.Column="0" Watermark="Source folder or .sm / .ssc / .osu file… (Enter to load)" Text="{Binding SourcePath}" Margin="0,0,6,0">
+             <TextBox.KeyBindings>
+               <KeyBinding Gesture="Enter" Command="{Binding ScanSourceCommand}" />
+             </TextBox.KeyBindings>
+           </TextBox>
+           <Button Grid.Column="1" Classes="subtle" Content="Folder…" Command="{Binding BrowseSourceFolderCommand}" Margin="0,0,4,0" />
+-          <Button Grid.Column="2" Classes="subtle" Content="File…" Command="{Binding BrowseSourceFileCommand}" Margin="0,0,4,0" />
+-          <Button Grid.Column="3" Classes="subtle" Content="Songs" Command="{Binding UseSongsAsSourceCommand}" IsVisible="{Binding IsOsuToSm}" />
++          <Button Grid.Column="2" Classes="subtle" Content="File…" Command="{Binding BrowseSourceFileCommand}" IsVisible="{Binding IsOsuToSm}" />
+         </Grid>
+ 
+         <!-- Filter & Bulk Selection -->
+@@ -50,6 +66,9 @@
+         <Grid Grid.Row="3" RowDefinitions="*,Auto" ClipToBounds="True">
+           <ListBox ItemsSource="{Binding VisibleItems}"
+                    Background="{StaticResource BgControlBrush}" CornerRadius="{StaticResource RadiusCard}" Padding="6">
++            <ListBox.ItemsPanel>
++              <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
++            </ListBox.ItemsPanel>
+             <ListBox.ItemTemplate>
+               <DataTemplate x:DataType="vm:ConversionCatalogItem">
+                 <Grid ColumnDefinitions="Auto,*" Margin="4,3">
+@@ -67,7 +86,7 @@
+                   Padding="22,18" IsVisible="{Binding IsCatalogEmpty}">
+             <StackPanel Spacing="8" HorizontalAlignment="Center">
+               <TextBlock Text="No charts loaded yet" FontSize="15" FontWeight="Bold" HorizontalAlignment="Center" />
+-              <TextBlock Text="Pick a StepMania pack folder or chart file (.sm / .ssc) — or osu! Songs folder in osu! → StepMania mode. Charts load as soon as you pick it."
++              <TextBlock Text="{Binding SourceHint}"
+                          FontSize="11.5" Foreground="#94a3b8" TextWrapping="Wrap" TextAlignment="Center" />
+             </StackPanel>
+           </Border>
+@@ -77,7 +96,7 @@
+                 <DoubleTransition Property="Height" Duration="0:0:0.14" />
+               </Transitions>
+             </Border.Transitions>
+-            <Border x:Name="FollowCard" Height="140" VerticalAlignment="Top" Margin="0,10,0,0"
++            <Border x:Name="FollowCard" Classes="followcard" Height="140" VerticalAlignment="Top" Margin="0,10,0,0"
+                     CornerRadius="{StaticResource RadiusCard}" BorderBrush="#3c4568" BorderThickness="1"
+                     Background="{Binding FollowedBackground, Converter={StaticResource ImageFill}}" Opacity="0">
+               <Border.Transitions>
+@@ -86,18 +105,26 @@
+                   <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.14" />
+                 </Transitions>
+               </Border.Transitions>
+-              <Border Background="#D90B0F1C" CornerRadius="13" Padding="14,10">
+-                <Grid RowDefinitions="Auto,Auto,Auto,Auto">
+-                  <Grid ColumnDefinitions="*,Auto">
++              <Border Background="#D90B0F1C" CornerRadius="13">
++                <Grid ColumnDefinitions="*,116">
++                  <Grid RowDefinitions="Auto,Auto,Auto,Auto" Margin="14,10">
+                     <CheckBox IsEnabled="{Binding !IsBusy}" Content="Follow osu!" IsChecked="{Binding FollowOsu}" FontSize="12" />
+-                    <CheckBox Grid.Column="1" Content="Include chart" IsChecked="{Binding IncludeFollowedChart}"
+-                              IsEnabled="{Binding FollowOsu}" FontSize="12" />
++                    <TextBlock Grid.Row="1" Text="{Binding FollowedTitle}" FontSize="17" FontWeight="Bold"
++                               Foreground="White" TextTrimming="CharacterEllipsis" Margin="0,8,0,4" />
++                    <TextBlock Grid.Row="2" Text="{Binding FollowedMeta}" FontSize="12" Foreground="#a8b2c5"
++                               TextTrimming="CharacterEllipsis" />
++                    <TextBlock Grid.Row="3" Text="{Binding FollowedMsd}" Foreground="#F4D789" FontSize="11" Margin="0,5,0,0" />
+                   </Grid>
+-                  <TextBlock Grid.Row="1" Text="{Binding FollowedTitle}" FontSize="17" FontWeight="Bold"
+-                             Foreground="White" TextTrimming="CharacterEllipsis" Margin="0,8,0,4" />
+-                  <TextBlock Grid.Row="2" Text="{Binding FollowedMeta}" FontSize="12" Foreground="#a8b2c5"
+-                             TextTrimming="CharacterEllipsis" />
+-                  <TextBlock Grid.Row="3" Text="{Binding FollowedMsd}" Foreground="#F4D789" FontSize="11" Margin="0,5,0,0" />
++                  <Button x:Name="AddFollowedButton" Grid.Column="1" Classes="followadd"
++                          HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
++                          HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
++                          Command="{Binding AddFollowedChartCommand}" AutomationProperties.Name="Add followed chart"
++                          ToolTip.Tip="Add this difficulty to the list, already checked">
++                    <StackPanel Spacing="4">
++                      <TextBlock Text="+" FontSize="32" LineHeight="34" HorizontalAlignment="Center" />
++                      <TextBlock Text="ADD" FontSize="12" FontWeight="Bold" HorizontalAlignment="Center" />
++                    </StackPanel>
++                  </Button>
+                 </Grid>
+               </Border>
+             </Border>
+@@ -123,6 +150,9 @@
+             </StackPanel>
+ 
+             <TextBlock Text="{Binding OutputHint}" FontSize="11" Foreground="#94a3b8" TextWrapping="Wrap" />
++            <CheckBox Content="Export each song separately" IsChecked="{Binding SeparatePackSongs}"
++                      IsVisible="{Binding IsSmToOsu}" FontSize="12"
++                      ToolTip.Tip="Create a separate .osz for each song without a pack collection." />
+ 
+             <StackPanel Spacing="4">
+               <CheckBox Content="Remove mini LNs" IsChecked="{Binding RemoveMiniHolds}" FontSize="12" />
+@@ -217,9 +247,13 @@
+             </StackPanel>
+           </Border>
+ 
+-          <Button Classes="primary" Height="42" HorizontalAlignment="Stretch"
+-                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+-                  Content="{Binding ConvertButtonLabel}" Command="{Binding ConvertSelectedCommand}" />
++          <Grid Height="42" ClipToBounds="True">
++            <Button Classes="primary" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
++                    HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
++                    Content="{Binding ConvertButtonLabel}" Command="{Binding ConvertSelectedCommand}"
++                    Click="ExportButton_Click" />
++            <controls:ExportArrow x:Name="ExportArrowOverlay" IsHitTestVisible="False" />
++          </Grid>
+ 
+           <Border Background="{StaticResource BgMainBrush}" BorderBrush="#222c42" BorderThickness="1"
+                   CornerRadius="{StaticResource RadiusCard}" Padding="10,7">
+diff --git a/v2/src/Jatotrainer.App/Views/StepManiaView.axaml.cs b/v2/src/Jatotrainer.App/Views/StepManiaView.axaml.cs
+index 4efb8ab..bb7d713 100644
+--- a/v2/src/Jatotrainer.App/Views/StepManiaView.axaml.cs
++++ b/v2/src/Jatotrainer.App/Views/StepManiaView.axaml.cs
+@@ -1,5 +1,6 @@
+ using System.ComponentModel;
+ using Avalonia.Controls;
++using Avalonia.Interactivity;
+ using Avalonia.Media.Transformation;
+ using Jatotrainer.App.ViewModels;
+ 
+@@ -22,6 +23,8 @@ public sealed partial class StepManiaView : UserControl
+         FollowCard.RenderTransform = TransformOperations.Parse("translate(0px, 24px)");
+     }
+ 
++    private void ExportButton_Click(object? sender, RoutedEventArgs e) => ExportArrowOverlay.Play();
++
+     private void BindModel()
+     {
+         if (_model is not null) _model.PropertyChanged -= ModelChanged;
+diff --git a/v2/src/Jatotrainer.Core/Builders/StepManiaConverter.cs b/v2/src/Jatotrainer.Core/Builders/StepManiaConverter.cs
+index 3051067..3fc3844 100644
+--- a/v2/src/Jatotrainer.Core/Builders/StepManiaConverter.cs
++++ b/v2/src/Jatotrainer.Core/Builders/StepManiaConverter.cs
+@@ -47,6 +47,8 @@ public sealed class ConversionBatchRequest
+     public bool Approximate { get; init; }
+     public bool IncludeExternalAssets { get; init; }
+     public int MinimumHoldMs { get; init; }
++    public bool NormalizeBpm { get; init; }
++    public bool SeparatePackSongs { get; init; }
+     public bool IncludeMsd { get; init; }
+     public string MsdVersion { get; init; } = MsdCalculator.DefaultVersion;
+     public string MsdNameTemplate { get; init; } = MsdCalculator.PrefixTemplate;
+@@ -77,7 +79,10 @@ public sealed record SmToOsuModel(
+     List<(int StartMs, int Column, int? EndMs)> Objects,
+     List<string> TimingLines,
+     List<string> Warnings,
+-    double SyncErrorMs);
++    double SyncErrorMs)
++{
++    internal string? NormalizationTimingLine { get; init; }
++}
+ 
+ public sealed record OsuToSmModel(
+     ConversionCatalogEntry Entry,
+@@ -217,7 +222,8 @@ public static class StepManiaConverter
+         double hp = 5.0,
+         bool approximate = false,
+         bool includeExternalAssets = false,
+-        int minimumHoldMs = 0)
++        int minimumHoldMs = 0,
++        bool normalizeBpm = false)
+     {
+         var song = SmParser.ParseFile(entry.Path);
+         if (entry.ChartIndex < 0 || entry.ChartIndex >= song.Charts.Count)
+@@ -294,6 +300,100 @@ public static class StepManiaConverter
+ 
+         EnsureObjects(objects);
+ 
++        if (engine.Stops.Count > 0 || engine.Delays.Count > 0 || engine.Warps.Count > 0)
++            warnings.Add("Stops/delays/warps baked into note timestamps; mania has no identical native pause/warp scrolling");
++        var timingLines = BuildOsuTimingLines(engine, source, rate, pad, approximate, normalizeBpm, warnings,
++            out var firstBpmTimingLine);
++
++        var folder = Path.GetDirectoryName(entry.Path) ?? "";
++        var music = NullIfEmpty(chart.GetTag("MUSIC")) ?? NullIfEmpty(song.GetTag("MUSIC"));
++        if (music is null && Directory.Exists(folder))
++        {
++            var candidates = Directory.EnumerateFiles(folder)
++                .Where(p => AudioExts.Contains(Path.GetExtension(p)))
++                .ToList();
++            if (candidates.Count == 1)
++                music = Path.GetFileName(candidates[0]);
++        }
++
++        var audio = SmAssetResolver.Resolve(folder, music, required: true, includeExternalAssets, warnings)
++            ?? throw new FileNotFoundException("Chart has no music filename");
++
++        string? background = null;
++        var hasArtworkTag = false;
++        foreach (var tag in new[] { "BACKGROUND", "JACKET", "BANNER" })
++        {
++            var name = NullIfEmpty(chart.GetTag(tag)) ?? NullIfEmpty(song.GetTag(tag));
++            if (name is null) continue;
++            hasArtworkTag = true;
++            var asset = SmAssetResolver.Resolve(folder, name, required: false, includeExternalAssets, warnings);
++            if (asset is not null && !ImageExts.Contains(Path.GetExtension(asset)))
++            {
++                warnings.Add($"Non-image {tag} attachment omitted: {name}");
++                continue;
++            }
++            background ??= asset;
++        }
++        if (!hasArtworkTag)
++            background = SmAssetResolver.Resolve(folder, null, required: false, includeExternalAssets, warnings, detectImage: true);
++        if (hasArtworkTag && background is null)
++            warnings.Add("Background asset missing or skipped; exported without a background");
++        if (!string.IsNullOrWhiteSpace(song.GetTag("CDTITLE")))
++            warnings.Add("CDTitle omitted; osu!mania export uses a single static background");
++        if (!string.IsNullOrWhiteSpace(song.GetTag("BGCHANGES")))
++            warnings.Add("Dynamic background events flattened to the static background");
++
++        if (!string.IsNullOrWhiteSpace(song.GetTag("ATTACKS")) || !string.IsNullOrWhiteSpace(chart.GetTag("ATTACKS")))
++        {
++            if (!approximate)
++                throw new ArgumentException("Gameplay attacks require approximations; they cannot be reproduced in mania.");
++            warnings.Add("Gameplay attacks omitted");
++        }
++
++        var sampleStartRaw = NullIfEmpty(song.GetTag("SAMPLESTART")) ?? "-1";
++        var sampleStart = ParseFinite(sampleStartRaw, "SAMPLESTART");
++        var preview = sampleStart >= 0 ? (int)Math.Round((sampleStart / rate + pad) * 1000.0) : -1;
++
++        var version = entry.Version;
++        if (Math.Abs(rate - 1.0) >= 1e-9)
++            version += $" x{RateBuilder.FormatRate(rate)}";
++
++        var effOd = double.TryParse(chart.GetTag("JATOTRAINEROD"), NumberStyles.Float, CultureInfo.InvariantCulture, out var jOd) ? jOd : od;
++        var effHp = double.TryParse(chart.GetTag("JATOTRAINERHP"), NumberStyles.Float, CultureInfo.InvariantCulture, out var jHp) ? jHp : hp;
++        if (effOd is < 0 or > 10 || effHp is < 0 or > 10)
++            throw new ArgumentException("OD/HP must be 0–10.");
++
++        foreach (var kv in counts)
++            warnings.Add($"{kv.Value} {kv.Key}");
++        if (pad > 0)
++            warnings.Add($"Audio padded by {pad:F3}s to preserve notes before music zero");
++
++        return new SmToOsuModel(
++            entry,
++            song,
++            audio,
++            background,
++            pad,
++            preview,
++            version,
++            keys,
++            effOd,
++            effHp,
++            objects,
++            timingLines,
++            warnings,
++            0.5)
++        {
++            NormalizationTimingLine = firstBpmTimingLine
++        };
++    }
++
++    private static List<string> BuildOsuTimingLines(
++        SmTimingEngine engine, IReadOnlyDictionary<string, string> source,
++        double rate, double pad, bool approximate, bool normalizeBpm, List<string> warnings,
++        out string? firstBpmTimingLine)
++    {
++        firstBpmTimingLine = null;
+         var signatures = ParseTimeSignatures(source.GetValueOrDefault("TIMESIGNATURES"));
+         int MeterAt(double beat)
+         {
+@@ -306,6 +406,16 @@ public static class StepManiaConverter
+             return Math.Clamp(m, 1, 16);
+         }
+ 
++        var (firstBeat, firstBpm) = engine.Bpms[0];
++        var firstTimeMs = (engine.TimeAt(firstBeat, SmEventTag.Bpm) / rate + pad) * 1000.0;
++        var firstLine = FormatBpmTimingLine(firstTimeMs, 60000.0 / (firstBpm * rate), MeterAt(firstBeat));
++
++        if (normalizeBpm)
++        {
++            warnings.Add(NormalizedBpmMessage(firstBpm * rate));
++            return [firstLine];
++        }
++
+         var redPoints = new Dictionary<double, (double BeatLength, int Meter)>();
+         foreach (var (beat, bpm) in engine.Bpms)
+         {
+@@ -332,8 +442,6 @@ public static class StepManiaConverter
+             redPoints[tMs] = (60000.0 / (engine.BpmAt(endBeat) * rate), MeterAt(endBeat));
+         }
+ 
+-        if (engine.Stops.Count > 0 || engine.Delays.Count > 0 || engine.Warps.Count > 0)
+-            warnings.Add("Stops/delays/warps baked into note timestamps; mania has no identical native pause/warp scrolling");
+         if (signatures.Any(s => Math.Abs(s.Denom - 4.0) > 1e-6))
+             warnings.Add("Time-signature denominator has no direct mania equivalent; barlines may differ");
+ 
+@@ -344,11 +452,9 @@ public static class StepManiaConverter
+             redPoints[tMs] = (60000.0 / (engine.BpmAt(b) * rate), MeterAt(b));
+         }
+ 
+-        var timingSorted = new List<(double TimeMs, string Line)>();
++        var timingSorted = new List<(double TimeMs, double BeatLength, bool IsBpm, string Line)>();
+         foreach (var (t, (bl, m)) in redPoints)
+-        {
+-            timingSorted.Add((t, string.Format(CultureInfo.InvariantCulture, "{0:F6},{1:F9},{2},1,0,100,1,0", t, bl, m)));
+-        }
++            timingSorted.Add((t, bl, true, FormatBpmTimingLine(t, bl, m)));
+ 
+         var scrolls = SmTimingEngine.ParseBeatValues(source.GetValueOrDefault("SCROLLS"));
+         if (scrolls.Count == 0)
+@@ -395,89 +501,64 @@ public static class StepManiaConverter
+             }
+ 
+             var tMs = (engine.TimeAt(beat) / rate + pad) * 1000.0;
+-            timingSorted.Add((tMs, string.Format(CultureInfo.InvariantCulture, "{0:F6},{1:F9},4,1,0,100,0,0", tMs, -100.0 / svRatio)));
++            var beatLength = -100.0 / svRatio;
++            timingSorted.Add((tMs, beatLength, false,
++                string.Format(CultureInfo.InvariantCulture, "{0:F6},{1:F9},4,1,0,100,0,0", tMs, beatLength)));
+         }
+ 
+         timingSorted.Sort((a, b) => a.TimeMs.CompareTo(b.TimeMs));
++        if (HasUncompensatedBpmChange(timingSorted))
++            firstBpmTimingLine = firstLine;
+ 
+-        var folder = Path.GetDirectoryName(entry.Path) ?? "";
+-        var music = NullIfEmpty(chart.GetTag("MUSIC")) ?? NullIfEmpty(song.GetTag("MUSIC"));
+-        if (music is null && Directory.Exists(folder))
+-        {
+-            var candidates = Directory.EnumerateFiles(folder)
+-                .Where(p => AudioExts.Contains(Path.GetExtension(p)))
+-                .ToList();
+-            if (candidates.Count == 1)
+-                music = Path.GetFileName(candidates[0]);
+-        }
++        return timingSorted.Select(x => x.Line).ToList();
++    }
+ 
+-        var audio = SmAssetResolver.Resolve(folder, music, required: true, includeExternalAssets, warnings)
+-            ?? throw new FileNotFoundException("Chart has no music filename");
++    private static string FormatBpmTimingLine(double timeMs, double beatLength, int meter) =>
++        string.Format(CultureInfo.InvariantCulture, "{0:F6},{1:F9},{2},1,0,100,1,0", timeMs, beatLength, meter);
+ 
+-        string? background = null;
+-        var hasArtworkTag = false;
+-        foreach (var tag in new[] { "BACKGROUND", "JACKET", "BANNER" })
++    private static string NormalizedBpmMessage(double bpm) => FormattableString.Invariant(
++        $"Normalized to {bpm:0.###} BPM with no SV. Editor snapping and barlines follow the first BPM.");
++
++    private static bool HasUncompensatedBpmChange(
++        List<(double TimeMs, double BeatLength, bool IsBpm, string Line)> timing)
++    {
++        static bool Differs(double a, double b) => Math.Abs(a - b) > Math.Max(a, b) * 1e-6;
++
++        var bpm = 0.0;
++        var multiplier = 1.0;
++        for (var i = 0; i < timing.Count;)
+         {
+-            var name = NullIfEmpty(chart.GetTag(tag)) ?? NullIfEmpty(song.GetTag(tag));
+-            if (name is null) continue;
+-            hasArtworkTag = true;
+-            var asset = SmAssetResolver.Resolve(folder, name, required: false, includeExternalAssets, warnings);
+-            if (asset is not null && !ImageExts.Contains(Path.GetExtension(asset)))
++            var time = Math.Round(timing[i].TimeMs, 6);
++            double? nextBpm = null;
++            double? nextMultiplier = null;
++            // A red line resets SV to 1×. A green line at the same timestamp overrides that reset.
++            do
+             {
+-                warnings.Add($"Non-image {tag} attachment omitted: {name}");
+-                continue;
++                var point = timing[i++];
++                if (point.IsBpm)
++                    nextBpm = 60000.0 / point.BeatLength;
++                else
++                    nextMultiplier = -100.0 / point.BeatLength;
+             }
+-            background ??= asset;
+-        }
+-        if (!hasArtworkTag)
+-            background = SmAssetResolver.Resolve(folder, null, required: false, includeExternalAssets, warnings, detectImage: true);
+-        if (hasArtworkTag && background is null)
+-            warnings.Add("Background asset missing or skipped; exported without a background");
+-        if (!string.IsNullOrWhiteSpace(song.GetTag("CDTITLE")))
+-            warnings.Add("CDTitle omitted; osu!mania export uses a single static background");
+-        if (!string.IsNullOrWhiteSpace(song.GetTag("BGCHANGES")))
+-            warnings.Add("Dynamic background events flattened to the static background");
+-
+-        if (!string.IsNullOrWhiteSpace(song.GetTag("ATTACKS")) || !string.IsNullOrWhiteSpace(chart.GetTag("ATTACKS")))
+-        {
+-            if (!approximate)
+-                throw new ArgumentException("Gameplay attacks require approximations; they cannot be reproduced in mania.");
+-            warnings.Add("Gameplay attacks omitted");
+-        }
+-
+-        var sampleStartRaw = NullIfEmpty(song.GetTag("SAMPLESTART")) ?? "-1";
+-        var sampleStart = ParseFinite(sampleStartRaw, "SAMPLESTART");
+-        var preview = sampleStart >= 0 ? (int)Math.Round((sampleStart / rate + pad) * 1000.0) : -1;
+-
+-        var version = entry.Version;
+-        if (Math.Abs(rate - 1.0) >= 1e-9)
+-            version += $" x{RateBuilder.FormatRate(rate)}";
++            while (i < timing.Count && Math.Round(timing[i].TimeMs, 6) == time);
+ 
+-        var effOd = double.TryParse(chart.GetTag("JATOTRAINEROD"), NumberStyles.Float, CultureInfo.InvariantCulture, out var jOd) ? jOd : od;
+-        var effHp = double.TryParse(chart.GetTag("JATOTRAINERHP"), NumberStyles.Float, CultureInfo.InvariantCulture, out var jHp) ? jHp : hp;
+-        if (effOd is < 0 or > 10 || effHp is < 0 or > 10)
+-            throw new ArgumentException("OD/HP must be 0–10.");
++            if (nextBpm is { } changedBpm)
++            {
++                var changedMultiplier = nextMultiplier ?? 1.0;
++                if (bpm > 0 && Differs(bpm, changedBpm) &&
++                    Differs(bpm * multiplier, changedBpm * changedMultiplier))
++                    return true;
+ 
+-        foreach (var kv in counts)
+-            warnings.Add($"{kv.Value} {kv.Key}");
+-        if (pad > 0)
+-            warnings.Add($"Audio padded by {pad:F3}s to preserve notes before music zero");
++                bpm = changedBpm;
++                multiplier = changedMultiplier;
++            }
++            else if (nextMultiplier is { } sv)
++            {
++                multiplier = sv;
++            }
++        }
+ 
+-        return new SmToOsuModel(
+-            entry,
+-            song,
+-            audio,
+-            background,
+-            pad,
+-            preview,
+-            version,
+-            keys,
+-            effOd,
+-            effHp,
+-            objects,
+-            timingSorted.Select(x => x.Line).ToList(),
+-            warnings,
+-            0.5);
++        return false;
+     }
+ 
+     public static OsuToSmModel BuildOsuToSmModel(
+@@ -703,7 +784,8 @@ public static class StepManiaConverter
+     public static async Task<ConversionBatchResult> ConvertBatchAsync(
+         ConversionBatchRequest request,
+         IProgress<(double Fraction, string Message)>? progress = null,
+-        CancellationToken ct = default)
++        CancellationToken ct = default,
++        Func<IReadOnlyList<ConversionCatalogEntry>, Task<bool>>? confirmBpmNormalization = null)
+     {
+         if (request.MinimumHoldMs is < 0 or > 1000)
+             throw new ArgumentException("Minimum LN length must be between 0 and 1000 ms.");
+@@ -747,7 +829,7 @@ public static class StepManiaConverter
+             {
+                 if (request.Direction == ConversionDirection.SmToOsu)
+                 {
+-                    var model = BuildSmToOsuModel(info, request.Rate, request.Od, request.Hp, request.Approximate, request.IncludeExternalAssets, request.MinimumHoldMs);
++                    var model = BuildSmToOsuModel(info, request.Rate, request.Od, request.Hp, request.Approximate, request.IncludeExternalAssets, request.MinimumHoldMs, request.NormalizeBpm);
+                     if (request.IncludeMsd)
+                     {
+                         if (model.Keys != 4)
+@@ -770,6 +852,25 @@ public static class StepManiaConverter
+             progress?.Report((0.35 * (i + 1) / entries.Count, $"Read {info.Title} [{info.Version}]"));
+         }
+ 
++        if (confirmBpmNormalization is not null)
++        {
++            var detected = Enumerable.Range(0, smModels.Count)
++                .Where(index => smModels[index].NormalizationTimingLine is not null)
++                .ToList();
++            ct.ThrowIfCancellationRequested();
++            if (detected.Count > 0 && await confirmBpmNormalization(detected.Select(index => smModels[index].Entry).ToList()))
++            {
++                foreach (var index in detected)
++                {
++                    var model = smModels[index];
++                    var timing = new List<string> { model.NormalizationTimingLine! };
++                    model.Warnings.Add(NormalizedBpmMessage(OsuFile.MainBpm(timing)));
++                    smModels[index] = model with { TimingLines = timing };
++                }
++            }
++            ct.ThrowIfCancellationRequested();
++        }
++
+         var isOneX = Math.Abs(request.Rate - 1.0) < 1e-9;
+         var work = Path.Combine(Path.GetTempPath(), $"jatotrainer-convert-{Guid.NewGuid():N}");
+         Directory.CreateDirectory(work);
+@@ -778,19 +879,24 @@ public static class StepManiaConverter
+         {
+             if (request.Direction == ConversionDirection.SmToOsu)
+             {
+-                var groups = smModels.GroupBy(m => GetPackDirectory(m.Entry.Path), pathComparer).ToList();
++                var groups = request.SeparatePackSongs
++                    ? smModels.GroupBy(m => Path.GetDirectoryName(m.Entry.Path), pathComparer)
++                        .SelectMany(song => song.GroupBy(m => m.AudioPath, pathComparer))
++                        .Select(group => group.ToList()).ToList()
++                    : smModels.GroupBy(m => GetPackDirectory(m.Entry.Path), pathComparer)
++                        .Select(group => group.ToList()).ToList();
+ 
+                 for (var gIdx = 0; gIdx < groups.Count; gIdx++)
+                 {
+                     ct.ThrowIfCancellationRequested();
+-                    var models = groups[gIdx].ToList();
++                    var models = groups[gIdx];
+                     var folder = Path.Combine(work, $"pack-{gIdx}");
+                     Directory.CreateDirectory(folder);
+                     var failedModels = new HashSet<SmToOsuModel>();
+ 
+                     try
+                     {
+-                        var pack = Path.GetFileName(groups[gIdx].Key);
++                        var pack = Path.GetFileName(GetPackDirectory(models[0].Entry.Path));
+                         if (string.IsNullOrWhiteSpace(pack)) pack = "StepMania pack";
+                         var mediaCache = new Dictionary<(string Audio, double Pad), string>();
+                         var backgrounds = new Dictionary<string, string>(pathComparer);
+@@ -929,7 +1035,10 @@ public static class StepManiaConverter
+                         if (hashes.Count == 0)
+                             continue;
+ 
+-                        var label = RateBuilder.SafeName(pack).Trim();
++                        var packageTitle = request.SeparatePackSongs
++                            ? $"{models[0].Entry.Artist} - {models[0].Entry.Title}"
++                            : pack;
++                        var label = RateBuilder.SafeName(packageTitle).Trim();
+                         if (label.Length > 100) label = label[..100];
+                         if (string.IsNullOrWhiteSpace(label)) label = "StepMania pack";
+                         var rateSuffix = isOneX ? "" : $" x{RateBuilder.FormatRate(request.Rate)}";
+@@ -964,6 +1073,12 @@ public static class StepManiaConverter
+                         if (created) newPackages.Add(archivePath);
+                         else warnings.Add($"Reused identical pack: {Path.GetFileName(archivePath)}");
+ 
++                        if (request.SeparatePackSongs)
++                        {
++                            progress?.Report((0.35 + 0.65 * (gIdx + 1) / groups.Count, $"Saved {packageTitle}"));
++                            continue;
++                        }
++
+                         try
+                         {
+                             var collectionName = Path.GetFileNameWithoutExtension(archivePath);
+diff --git a/v2/src/Jatotrainer.Core/Config/ConverterPreferences.cs b/v2/src/Jatotrainer.Core/Config/ConverterPreferences.cs
+index 25f1cfa..1fd58ba 100644
+--- a/v2/src/Jatotrainer.Core/Config/ConverterPreferences.cs
++++ b/v2/src/Jatotrainer.Core/Config/ConverterPreferences.cs
+@@ -9,7 +9,6 @@ public sealed class ConverterPreferences
+     public int DefaultOptionsVersion { get; set; }
+     public ConversionDirection Direction { get; set; }
+     public bool FollowOsu { get; set; } = true;
+-    public bool IncludeFollowedChart { get; set; } = true;
+     public ConverterProfile SmToOsu { get; set; } = new()
+     {
+         OutputPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads")
+@@ -23,6 +22,7 @@ public sealed class ConverterProfile
+     public string OutputPath { get; set; } = "";
+     public string FilterText { get; set; } = "";
+     public bool RemoveMiniHolds { get; set; }
++    public bool SeparatePackSongs { get; set; }
+     public string MinimumHoldText { get; set; } = "50";
+     public string OdText { get; set; } = "8";
+     public string HpText { get; set; } = "5";
+@@ -36,4 +36,5 @@ public sealed class ConverterProfile
+     public List<ConverterCatalogSelection> Catalog { get; set; } = new();
+ }
+ 
+-public sealed record ConverterCatalogSelection(ConversionCatalogEntry Entry, bool IsSelected);
++public sealed record ConverterCatalogSelection(
++    ConversionCatalogEntry Entry, bool IsSelected, bool FromLibrary = false, bool Pinned = false);
+diff --git a/v2/src/Jatotrainer.Core/Osu/OszImporter.cs b/v2/src/Jatotrainer.Core/Osu/OszImporter.cs
+new file mode 100644
+index 0000000..056213d
+--- /dev/null
++++ b/v2/src/Jatotrainer.Core/Osu/OszImporter.cs
+@@ -0,0 +1,84 @@
++using System.IO.Compression;
++using System.Security.Cryptography;
++using Jatotrainer.Core.Models;
++
++namespace Jatotrainer.Core.Osu;
++
++public static class OszImporter
++{
++    public static (List<BeatmapInfo> Maps, List<string> Errors) Import(
++        IEnumerable<string> archives, string cacheRoot, CancellationToken ct = default)
++    {
++        var maps = new List<BeatmapInfo>();
++        var errors = new List<string>();
++        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
++
++        foreach (var path in archives)
++        {
++            ct.ThrowIfCancellationRequested();
++            try
++            {
++                var imported = ImportArchive(path, cacheRoot, ct);
++                maps.AddRange(imported.Where(map => seen.Add(map.Path)));
++            }
++            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
++            {
++                errors.Add($"{Path.GetFileName(path)}: {ex.Message}");
++            }
++        }
++
++        return (maps, errors);
++    }
++
++    private static List<BeatmapInfo> ImportArchive(string path, string cacheRoot, CancellationToken ct)
++    {
++        if (!Path.GetExtension(path).Equals(".osz", StringComparison.OrdinalIgnoreCase))
++            throw new ArgumentException("Choose an .osz file.");
++
++        using var input = File.OpenRead(path);
++        var digest = Convert.ToHexString(SHA256.HashData(input));
++        var final = Path.Combine(cacheRoot, digest);
++        if (Directory.Exists(final))
++            return ReadMaps(final, ct);
++
++        Directory.CreateDirectory(cacheRoot);
++        var stage = Path.Combine(cacheRoot, $".import-{Guid.NewGuid():N}");
++        try
++        {
++            ct.ThrowIfCancellationRequested();
++            input.Position = 0;
++            using var zip = new ZipArchive(input, ZipArchiveMode.Read);
++            // .NET confines every extracted entry to this staging directory. Reject Windows stream names too.
++            if (zip.Entries.Any(entry => entry.FullName.Contains(':')))
++                throw new InvalidDataException("The package contains an invalid filename.");
++            zip.ExtractToDirectory(stage);
++            ReadMaps(stage, ct);
++
++            try { Directory.Move(stage, final); }
++            catch (IOException) when (Directory.Exists(final)) { }
++            return ReadMaps(final, ct);
++        }
++        finally
++        {
++            if (Directory.Exists(stage))
++                Directory.Delete(stage, recursive: true);
++        }
++    }
++
++    private static List<BeatmapInfo> ReadMaps(string directory, CancellationToken ct)
++    {
++        var maps = new List<BeatmapInfo>();
++        foreach (var path in Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories)
++                     .Where(path => Path.GetExtension(path).Equals(".osu", StringComparison.OrdinalIgnoreCase))
++                     .Order(StringComparer.OrdinalIgnoreCase))
++        {
++            ct.ThrowIfCancellationRequested();
++            if (OsuFile.ReadHeaderInfo(path) is { } map)
++                maps.Add(map);
++        }
++
++        if (maps.Count == 0)
++            throw new InvalidDataException("No osu!mania difficulties found.");
++        return maps;
++    }
++}
+diff --git a/v2/tests/Jatotrainer.App.Tests/ConverterStateTests.cs b/v2/tests/Jatotrainer.App.Tests/ConverterStateTests.cs
+index 3d62823..c439e9d 100644
+--- a/v2/tests/Jatotrainer.App.Tests/ConverterStateTests.cs
++++ b/v2/tests/Jatotrainer.App.Tests/ConverterStateTests.cs
+@@ -1,6 +1,7 @@
+ using Jatotrainer.App.ViewModels;
+ using Jatotrainer.Core.Builders;
+ using Jatotrainer.Core.Config;
++using Jatotrainer.Core.Models;
+ using Xunit;
+ 
+ namespace Jatotrainer.App.Tests;
+@@ -58,9 +59,9 @@ public sealed class ConverterStateTests
+             var vm = new StepManiaViewModel();
+             vm.LoadPreferences(config.Converter, () => ConfigStore.Save(config, path));
+             vm.VisibleItems[0].IsSelected = false;
++            vm.SeparatePackSongs = true;
+             vm.Direction = ConversionDirection.OsuToSm;
+             vm.FollowOsu = false;
+-            vm.IncludeFollowedChart = false;
+             vm.StrictSync = false;
+             var loaded = ConfigStore.Load(path);
+             Assert.Equal("existing-songs", loaded.SongsDir);
+@@ -69,14 +70,63 @@ public sealed class ConverterStateTests
+             Assert.True(restarted.IsOsuToSm);
+             Assert.False(restarted.StrictSync);
+             Assert.False(restarted.FollowOsu);
+-            Assert.False(restarted.IncludeFollowedChart);
+             restarted.Direction = ConversionDirection.SmToOsu;
++            Assert.True(restarted.SeparatePackSongs);
+             Assert.Equal(0, restarted.SelectedCount);
+             Assert.Single(restarted.VisibleItems);
+         }
+         finally { File.Delete(path); }
+     }
+ 
++    [Fact]
++    public async Task ImportedDifficultiesStayAboveSharedLibraryAndAreSelected()
++    {
++        var prefs = new ConverterPreferences();
++        var vm = new StepManiaViewModel();
++        vm.LoadPreferences(prefs, () => { });
++        vm.UpdateContext("Songs", null, [new BeatmapInfo { Path = "library.osu", Title = "Library" }]);
++        Assert.Empty(vm.VisibleItems);
++        vm.Direction = ConversionDirection.OsuToSm;
++        Assert.Single(vm.VisibleItems);
++        Assert.Equal(0, vm.SelectedCount);
++        vm.VisibleItems[0].IsSelected = true;
++        vm.FilterText = "Library";
++        vm.ImportOszHandler = () => Task.FromResult<(List<BeatmapInfo>, List<string>)?>(
++            ([new BeatmapInfo { Path = "first.osu", Title = "First" }, new BeatmapInfo { Path = "second.osu", Title = "Second" }], []));
++        await vm.ImportSourceCommand.ExecuteAsync(null);
++        await vm.ImportSourceCommand.ExecuteAsync(null);
++
++        Assert.Equal(new[] { "First", "Second", "Library" }, vm.VisibleItems.Select(item => item.Entry.Title));
++        Assert.Equal(3, vm.SelectedCount);
++        vm.Direction = ConversionDirection.SmToOsu;
++        vm.Direction = ConversionDirection.OsuToSm;
++        Assert.Equal(new[] { "First", "Second", "Library" }, vm.VisibleItems.Select(item => item.Entry.Title));
++        Assert.Equal(3, vm.SelectedCount);
++    }
++
++    [Fact]
++    public async Task PackImportsAreAtTheTopOfTheLibraryAndTheBuildQueue()
++    {
++        var draft = Path.Combine(Path.GetTempPath(), $"jatotrainer-pack-{Guid.NewGuid():N}.json");
++        try
++        {
++            var vm = new PackViewModel(draft);
++            var library = new BeatmapInfo { Path = "regular.osu", Title = "Library" };
++            vm.UpdateContext(null, null, [library], null);
++            vm.AddMap(library);
++            vm.LibrarySearchText = "Library";
++            vm.ImportOszHandler = () => Task.FromResult<(List<BeatmapInfo>, List<string>)?>(
++                ([new BeatmapInfo { Path = "first.osu", Title = "First" }, new BeatmapInfo { Path = "second.osu", Title = "Second" }], []));
++
++            await vm.ImportOszCommand.ExecuteAsync(null);
++            await vm.ImportOszCommand.ExecuteAsync(null);
++            var order = new[] { "First", "Second", "Library" };
++            Assert.Equal(order, vm.FilteredLibrary.Select(map => map.Title));
++            Assert.Equal(order, vm.Entries.Select(item => item.Info.Title));
++        }
++        finally { File.Delete(draft); }
++    }
++
+     [Fact]
+     public void OlderConfigGetsIndependentConverterDefaultsWithoutLosingPreferences()
+     {
+diff --git a/v2/tests/Jatotrainer.App.Tests/ConverterViewTests.cs b/v2/tests/Jatotrainer.App.Tests/ConverterViewTests.cs
+index ab8b2a9..be5c15c 100644
+--- a/v2/tests/Jatotrainer.App.Tests/ConverterViewTests.cs
++++ b/v2/tests/Jatotrainer.App.Tests/ConverterViewTests.cs
+@@ -51,6 +51,30 @@ public sealed class ConverterViewTests
+         finally { window.Close(); vm.Dispose(); }
+     }
+ 
++    [AvaloniaFact]
++    public async Task BpmPromptListsDifficultiesAndReturnsEachButtonChoice()
++    {
++        var owner = new Window();
++        owner.Show();
++        try
++        {
++            foreach (var normalize in new[] { false, true })
++            {
++                var dialog = new BpmNormalizationWindow([
++                    new ConversionCatalogEntry { Path = "sample.ssc", Artist = "Artist", Title = "Song", Version = "Hard" }
++                ]);
++                var result = dialog.ShowDialog<bool>(owner);
++                Assert.False(result.IsCompleted);
++                var chartList = dialog.FindControl<ItemsControl>("DetectedCharts")!;
++                Assert.Equal("Artist - Song [Hard] · 4K\nsample.ssc · Difficulty 1", Assert.Single(chartList.ItemsSource!.Cast<string>()));
++                var button = dialog.FindControl<Button>(normalize ? "FirstBpmButton" : "KeepTimingButton")!;
++                button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
++                Assert.Equal(normalize, await result);
++            }
++        }
++        finally { owner.Close(); }
++    }
++
+     [AvaloniaFact]
+     public async Task CardTakesListSpaceAndCollapsesAfterDirectionChanges()
+     {
+@@ -119,19 +143,21 @@ public sealed class ConverterViewTests
+             Assert.Single(vm.VisibleItems);
+             Assert.Equal(1, vm.SelectedCount);
+             vm.VisibleItems[0].IsSelected = false;
+-            Assert.Equal(1, vm.SelectedCount);
++            Assert.Equal(0, vm.SelectedCount);
+             // The native memory reader supplies folder/file rather than an absolute chart path.
+             vm.UpdateContext(Path.GetDirectoryName(folder), null);
+             await vm.ObserveOsuSelectionAsync(selection with { Path = null, Folder = Path.GetFileName(folder), File = "test.osu" });
+             Assert.Contains("Follow test", vm.FollowedTitle);
+-            Assert.Equal(1, vm.SelectedCount);
+-            vm.IncludeFollowedChart = false;
+             Assert.Equal(0, vm.SelectedCount);
+-            vm.IncludeFollowedChart = true;
++            Assert.True(vm.AddFollowedChartCommand.CanExecute(null));
++            vm.AddFollowedChartCommand.Execute(null);
++            vm.AddFollowedChartCommand.Execute(null);
++            Assert.Single(vm.VisibleItems);
++            Assert.Equal(1, vm.SelectedCount);
+             vm.FollowOsu = false;
+-            Assert.Equal(0, vm.SelectedCount);
+-            vm.FollowOsu = true;
++            Assert.False(vm.AddFollowedChartCommand.CanExecute(null));
+             Assert.Equal(1, vm.SelectedCount);
++            vm.FollowOsu = true;
+             vm.SelectNoneCommand.Execute(null);
+             Assert.Equal(0, vm.SelectedCount);
+             await vm.ObserveOsuSelectionAsync(null);
+diff --git a/v2/tests/Jatotrainer.Core.Tests/StepManiaConverterTests.cs b/v2/tests/Jatotrainer.Core.Tests/StepManiaConverterTests.cs
+index 77af50f..26b25f3 100644
+--- a/v2/tests/Jatotrainer.Core.Tests/StepManiaConverterTests.cs
++++ b/v2/tests/Jatotrainer.Core.Tests/StepManiaConverterTests.cs
+@@ -352,6 +352,38 @@ public sealed class StepManiaConverterTests : IDisposable
+         Assert.NotEqual(archive, Assert.Single(changed.OutputPaths));
+         Assert.NotEqual(collection, Assert.Single(changed.CollectionPaths));
+         Assert.Equal(2, Directory.GetFiles(_outputDir, "*.osz").Length);
++
++        var separateOutput = Directory.CreateDirectory(Path.Combine(_tempDir, "individual")).FullName;
++        var separate = await StepManiaConverter.ConvertBatchAsync(new ConversionBatchRequest
++        {
++            Entries = inputs, OutputDir = separateOutput, SeparatePackSongs = true
++        });
++        Assert.Empty(separate.Failures);
++        Assert.Empty(separate.CollectionPaths);
++        Assert.Empty(Directory.GetFiles(separateOutput, "*.db"));
++        Assert.Equal(2, separate.OutputPaths.Count);
++        foreach (var path in separate.OutputPaths)
++        {
++            Assert.Contains("Song", Path.GetFileName(path));
++            using var zip = ZipFile.OpenRead(path);
++            Assert.Single(zip.Entries, entry => entry.Name.EndsWith(".osu"));
++        }
++
++        var unreadable = Path.Combine(_tempDir, "invalid.osz");
++        File.WriteAllText(unreadable, "This file is not a ZIP.");
++        var cache = Path.Combine(_tempDir, "imports");
++        var (imported, errors) = OszImporter.Import([separate.OutputPaths[0], unreadable, separate.OutputPaths[1]], cache);
++        Assert.Single(errors);
++        Assert.Equal(2, imported.Count);
++        Assert.All(imported, map =>
++        {
++            Assert.StartsWith(cache, map.Path);
++            var entry = Assert.Single(StepManiaConverter.Catalog(map.Path, ConversionDirection.OsuToSm).Items);
++            var model = StepManiaConverter.BuildOsuToSmModel(entry, strict: false, approximate: true);
++            Assert.True(File.Exists(model.AudioPath));
++        });
++        Assert.Equal(imported.Select(map => map.Path),
++            OszImporter.Import(separate.OutputPaths.Concat(separate.OutputPaths), cache).Maps.Select(map => map.Path));
+     }
+ 
+     [Fact]
+@@ -376,6 +408,136 @@ public sealed class StepManiaConverterTests : IDisposable
+         Assert.NotNull(Assert.Single(notes, n => n.Column == 1).TailBeat);
+     }
+ 
++    [Fact]
++    public async Task NormalizeBpmExportsOneRedLineWithoutMovingTapsOrHolds()
++    {
++        var source = WriteSsc(extraSongTags:
++            "#BPMS:0=120,4=2400,6=12;\n#SCROLLS:0=1,2=0.5,4=2;\n#STOPS:3=0.2;\n#DELAYS:2=0.1;");
++        var selection = StepManiaConverter.Catalog(source, ConversionDirection.SmToOsu).Items;
++
++        async Task<OsuDocument> Export(bool normalize)
++        {
++            var result = await StepManiaConverter.ConvertBatchAsync(new ConversionBatchRequest
++            {
++                Entries = selection, OutputDir = _outputDir, NormalizeBpm = normalize
++            });
++            Assert.Empty(result.Failures);
++            using var zip = ZipFile.OpenRead(Assert.Single(result.OutputPaths));
++            using var chart = new StreamReader(Assert.Single(zip.Entries, entry => entry.Name.EndsWith(".osu")).Open());
++            return OsuFile.ParseText(await chart.ReadToEndAsync());
++        }
++
++        var originalTiming = await Export(normalize: false);
++        var flatTiming = await Export(normalize: true);
++        var originalPoints = originalTiming.GetSection("TimingPoints");
++        Assert.Contains(originalPoints, point => point.EndsWith(",0,0"));
++        Assert.Contains(originalPoints, point => point.Contains(",25.000000000,"));
++        Assert.Contains(originalPoints, point => point.Contains(",5000.000000000,"));
++        Assert.Equal("250.000000,500.000000000,4,1,0,100,1,0",
++            Assert.Single(flatTiming.GetSection("TimingPoints")));
++        Assert.Equal(originalTiming.GetSection("HitObjects"), flatTiming.GetSection("HitObjects"));
++        Assert.Equal(originalTiming.GetSection("General"), flatTiming.GetSection("General"));
++    }
++
++    [Theory]
++    [InlineData(false)]
++    [InlineData(true)]
++    public async Task BatchAsksOnceBeforeExportAndAppliesAnswerOnlyToDetectedCharts(bool normalize)
++    {
++        var source = WriteSsc(extraSongTags: "#SUBTITLE:;", secondChartBlock: """
++            #NOTEDATA:;
++            #STEPSTYPE:dance-single;
++            #DESCRIPTION:Compensated;
++            #DIFFICULTY:Challenge;
++            #METER:14;
++            #BPMS:0=120,4=240;
++            #SCROLLS:0=1,4=0.5;
++            #NOTES:
++            1000
++            0100
++            0010
++            0001
++            ,
++            1000
++            0100
++            0010
++            0001
++            ;
++            #NOTEDATA:;
++            #STEPSTYPE:dance-single;
++            #DESCRIPTION:Constant BPM;
++            #DIFFICULTY:Easy;
++            #METER:4;
++            #BPMS:0=120;
++            #SCROLLS:0=1,4=0.5;
++            #NOTES:
++            1000
++            0100
++            0010
++            0001
++            ,
++            1000
++            0100
++            0010
++            0001
++            ;
++            """);
++        var selection = StepManiaConverter.Catalog(source, ConversionDirection.SmToOsu).Items;
++        Assert.Equal(3, selection.Count);
++        var original = selection.ToDictionary(entry => entry.Version, entry => StepManiaConverter.BuildSmToOsuModel(entry));
++        var asked = new TaskCompletionSource<IReadOnlyList<ConversionCatalogEntry>>(TaskCreationOptions.RunContinuationsAsynchronously);
++        var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
++        var conversion = StepManiaConverter.ConvertBatchAsync(new ConversionBatchRequest
++        {
++            Entries = selection, OutputDir = _outputDir
++        }, confirmBpmNormalization: charts =>
++        {
++            asked.SetResult(charts);
++            return answer.Task;
++        });
++
++        var detected = Assert.Single(await asked.Task.WaitAsync(TimeSpan.FromSeconds(5)));
++        Assert.Equal(0, detected.ChartIndex);
++        Assert.Empty(Directory.EnumerateFiles(_outputDir));
++        Assert.False(conversion.IsCompleted);
++        answer.SetResult(normalize);
++
++        var result = await conversion;
++        Assert.Empty(result.Failures);
++        Assert.Equal(3, result.ConvertedCharts);
++        using var zip = ZipFile.OpenRead(Assert.Single(result.OutputPaths));
++        foreach (var entry in zip.Entries.Where(entry => entry.Name.EndsWith(".osu")))
++        {
++            using var reader = new StreamReader(entry.Open());
++            var chart = OsuFile.ParseText(await reader.ReadToEndAsync());
++            var version = OsuFile.GetKv(chart.GetSection("Metadata"), "Version");
++            var model = original[version!];
++            if (normalize && model.Entry.ChartIndex == detected.ChartIndex)
++                Assert.Equal("250.000000,500.000000000,4,1,0,100,1,0", Assert.Single(chart.GetSection("TimingPoints")));
++            else
++                Assert.Equal(model.TimingLines, chart.GetSection("TimingPoints"));
++        }
++
++        var noPrompt = await StepManiaConverter.ConvertBatchAsync(new ConversionBatchRequest
++        {
++            Entries = selection.Where(entry => entry.ChartIndex != detected.ChartIndex).ToList(),
++            OutputDir = _outputDir
++        }, confirmBpmNormalization: _ => throw new InvalidOperationException("These charts do not need a prompt."));
++        Assert.Empty(noPrompt.Failures);
++        Assert.Equal(2, noPrompt.ConvertedCharts);
++    }
++
++    [Fact]
++    public void NormalizeBpmSkipsSvLimitsAndSpeedRampApproximations()
++    {
++        var source = WriteSsc(extraSongTags: "#SCROLLS:0=1,2=50;\n#SPEEDS:0=1=0=0,2=2=1=0;");
++        var chart = Assert.Single(StepManiaConverter.Catalog(source, ConversionDirection.SmToOsu).Items);
++        Assert.Throws<ArgumentException>(() => StepManiaConverter.BuildSmToOsuModel(chart, approximate: false));
++        var normalized = StepManiaConverter.BuildSmToOsuModel(chart, approximate: false, normalizeBpm: true);
++        Assert.Single(normalized.TimingLines);
++        Assert.Contains(normalized.Warnings, warning => warning.Contains("120 BPM with no SV"));
++    }
++
+     [Fact]
+     public void TimingEngine_StopsDelaysWarpsAndFakes_MatchNativeEngine()
+     {
