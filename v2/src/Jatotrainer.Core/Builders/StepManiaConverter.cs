@@ -43,6 +43,10 @@ public sealed class ConversionBatchRequest
     public double Od { get; init; } = 8.0;
     public double Hp { get; init; } = 5.0;
     public int Meter { get; init; } = 12;
+    public bool CorrectTimingDrift { get; init; } = true;
+    public bool ExportOgg { get; init; }
+    public bool SyncMp3AsWav { get; init; } = true;
+    public bool AutoSyncAudio { get; init; } = true;
     public bool StrictSync { get; init; } = true;
     public bool Approximate { get; init; }
     public bool IncludeExternalAssets { get; init; }
@@ -93,7 +97,10 @@ public sealed record OsuToSmModel(
     string AudioPath,
     string? BackgroundPath,
     List<string> Warnings,
-    double SyncErrorMs);
+    double SyncErrorMs)
+{
+    internal (double Anchor, double Beat, double Start, double End)? SyncGridMs { get; init; }
+}
 
 public static class StepManiaConverter
 {
@@ -561,13 +568,183 @@ public static class StepManiaConverter
         return false;
     }
 
+    // Score common subdivisions from distinct note rows in the new section.
+    // Chord size should have no effect on which grid is chosen.
+    private static double? LocalBoundary(double beat, double beatLength, double start,
+        double end, List<double> times)
+    {
+        var first = UpperBound(times, start - 0.000001);
+        var rows = new List<long>();
+        for (int j = first; j < times.Count && times[j] < end && rows.Count < 64; j++)
+        {
+            var local = (times[j] - start) / beatLength;
+            var tick = SmNoteData.BeatToTick(local);
+            if (Math.Abs(local - tick / 48.0) * beatLength <= 0.0011) rows.Add(tick);
+        }
+        var original = SmNoteData.RoundToTick(beat);
+        if (rows.Count < 4) return null;
+        // Retain precisely timed eighth-beat and triplet subdivisions.
+        var boundaryTick = SmNoteData.BeatToTick(original);
+        if ((boundaryTick % 6 == 0 || boundaryTick % 8 == 0) && Math.Abs(original - beat) * beatLength <= 0.001001)
+            return original;
+        foreach (var step in new[] { 12, 6, 4, 3 })
+        {
+            if (rows.Count(t => t % step == 0) < rows.Count * 0.8) continue;
+            var candidate = Math.Round(beat * 48 / step) * step / 48;
+            if (Math.Abs(candidate - beat) * beatLength <= 0.060) return candidate;
+        }
+        return null;
+    }
+
+    private static bool MapLocalSections(List<(double TimeSec, double Bpm, int Meter)> points,
+        List<(double StartSec, int Column, double? EndSec)> notes,
+        SortedDictionary<double, (double Bpm, int Meter)> grid)
+    {
+        var times = new SortedSet<double>();
+        foreach (var note in notes)
+        {
+            times.Add(note.StartSec);
+            if (note.EndSec is double tail) times.Add(tail);
+        }
+        var rows = times.ToList();
+        var mapped = new SortedDictionary<double, (double Bpm, int Meter)>();
+        double beat = 0;
+        double clock = points[0].TimeSec;
+        bool changed = false;
+        bool realignedPickup = false;
+        double previousSpan = 0;
+        mapped[0] = (points[0].Bpm, points[0].Meter);
+        for (int i = 1; i < points.Count; i++)
+        {
+            var previous = points[i - 1];
+            var current = points[i];
+            var length = 60 / previous.Bpm;
+            var exact = beat + (current.TimeSec - clock) / length;
+            var nearest = SmNoteData.RoundToTick(exact);
+            var boundary = nearest;
+            bool supported = false;
+            if (Math.Abs(previous.Bpm - current.Bpm) < 1e-7)
+            {
+                var end = i + 1 < points.Count ? points[i + 1].TimeSec : double.PositiveInfinity;
+                var local = LocalBoundary(exact, length, current.TimeSec, end, rows);
+                supported = local.HasValue;
+                boundary = local ?? nearest;
+                // Resolve ambiguous boundaries when consecutive phrases have
+                // the same length and the new section supports that subdivision.
+                var repeated = beat + previousSpan;
+                if (previousSpan >= 4 && boundary != nearest && Math.Abs(repeated - exact) < 0.15 &&
+                    Math.Abs(previous.Bpm - points[i - 2].Bpm) < 1e-7)
+                    boundary = repeated;
+            }
+
+            // Fit the timing difference inside the last gap. Both endpoints
+            // keep their timestamps and subsequent notes use the new local clock.
+            var index = UpperBound(rows, current.TimeSec - 0.000001) - 1;
+            var last = index < 0 ? beat : Math.Max(beat, SmNoteData.RoundToTick(beat + (rows[index] - clock) / length));
+            var lastTime = clock + (last - beat) * length;
+            var gap = current.TimeSec - lastTime;
+            // A pickup can already be on the next clock before the red line.
+            // Move the bridge into the earlier gap, keeping the pickup together.
+            var followsPickup = realignedPickup;
+            realignedPickup = false;
+            if (supported && index >= 2 && rows[index - 2] > clock &&
+                Math.Abs(exact - Math.Round(exact)) > 0.25 &&
+                Math.Abs((current.TimeSec - rows[index]) / length - .25) * length < .003 &&
+                Math.Abs((current.TimeSec - rows[index - 1]) / length - .5) * length < .003)
+            {
+                var target = Math.Round(exact);
+                var prior = SmNoteData.RoundToTick(beat + (rows[index - 2] - clock) / length);
+                var priorTime = clock + (prior - beat) * length;
+                var duration = rows[index - 1] - priorTime;
+                var span = target - .5 - prior;
+                if (duration > .4 * length && span * length > .5 * duration && span * length < 2 * duration)
+                {
+                    mapped[prior] = (60 * span / duration, previous.Meter);
+                    last = target - .5;
+                    lastTime = rows[index - 1];
+                    gap = current.TimeSec - lastTime;
+                    boundary = target;
+                    realignedPickup = true;
+                    changed = true;
+                    mapped[last] = (30 / gap, previous.Meter);
+                    clock = current.TimeSec - (boundary - beat) * length;
+                }
+            }
+            else if (followsPickup && supported && gap >= 1.5 * length &&
+                     Math.Abs(exact - Math.Round(exact)) > .45)
+                boundary = Math.Round(exact);
+            if (boundary <= last || (boundary - last) * length < gap * 0.5 || (boundary - last) * length > gap * 2.2)
+                boundary = nearest;
+            if (boundary <= beat) return false;
+            var predicted = clock + (boundary - beat) * length;
+            if (boundary > last && gap > 0 && supported && Math.Abs(predicted - current.TimeSec) > 0.001001)
+            {
+                mapped[last] = (60 * (boundary - last) / gap, previous.Meter);
+                clock = current.TimeSec;
+                changed = true;
+            }
+            else clock = predicted;
+            previousSpan = boundary - beat;
+            beat = boundary;
+            mapped[beat] = (current.Bpm, current.Meter);
+        }
+        if (!changed) return false;
+        grid.Clear();
+        foreach (var entry in mapped) grid.Add(entry.Key, entry.Value);
+        return true;
+    }
+
+    private static bool TryAlignSections(
+        List<(double TimeSec, double Bpm, int Meter)> points, double[] beats)
+    {
+        var repaired = false;
+        double drift = 0;
+        for (int i = 1; i < points.Count; i++)
+        {
+            var previous = points[i - 1];
+            var current = points[i];
+            var beatMs = 60000 / previous.Bpm;
+            var elapsed = (current.TimeSec - previous.TimeSec) * 1000;
+            var span = SmNoteData.RoundToTick(elapsed / beatMs);
+            var whole = Math.Round(elapsed / beatMs);
+            // Keep deliberate fractional boundaries, including genuine 96ths,
+            // when the timestamp fits that tick at osu!'s millisecond precision.
+            if (Math.Abs(elapsed - span * beatMs) > 1.001)
+            {
+                var error = Math.Abs(elapsed - whole * beatMs);
+                if (Math.Abs(current.Bpm - previous.Bpm) > 1e-7 || current.Meter != previous.Meter ||
+                    whole < 1 || error > Math.Min(10, beatMs / 24) ||
+                    Math.Abs(beats[i - 1] + whole - Math.Round(beats[i - 1] + whole)) > 1e-7 ||
+                    i + 1 >= points.Count) return false;
+
+                // Require a following section that independently confirms the grid.
+                var next = (points[i + 1].TimeSec - current.TimeSec) * 1000;
+                if (next < 4 * beatMs - 1.001 || Math.Abs(next - Math.Round(next / beatMs) * beatMs) > 1.001)
+                    return false;
+                span = whole;
+                repaired = true;
+            }
+            drift += span * beatMs - elapsed;
+            if (span <= 0 || Math.Abs(drift) > 15) return false;
+            beats[i] = beats[i - 1] + span;
+        }
+        return repaired;
+    }
+
     public static OsuToSmModel BuildOsuToSmModel(
         ConversionCatalogEntry entry,
         double rate = 1.0,
         bool strict = true,
         int meter = 12,
         bool approximate = false,
-        int minimumHoldMs = 0)
+        int minimumHoldMs = 0,
+        bool correctTimingDrift = true)
+        => BuildOsuModelAsync(entry, rate, strict, meter, approximate, minimumHoldMs,
+            correctTimingDrift, null, default).GetAwaiter().GetResult();
+
+    private static async Task<OsuToSmModel> BuildOsuModelAsync(ConversionCatalogEntry entry,
+        double rate, bool strict, int meter, bool approximate, int minimumHoldMs,
+        bool correctTimingDrift, BeatSync? sync, CancellationToken ct)
     {
         var doc = OsuFile.Parse(entry.Path);
         var general = doc.GetSection("General");
@@ -656,20 +833,166 @@ public static class StepManiaConverter
         if (rawNotes.Count == 0)
             throw new ArgumentException("Empty chart.");
 
+        var folder = Path.GetDirectoryName(entry.Path) ?? "";
+        var audio = ResolveAsset(folder, OsuFile.GetKv(general, "AudioFilename"), required: true)
+            ?? throw new FileNotFoundException("Missing audio attachment.");
         var anchor = points[0].TimeSec;
         var firstLen = 60.0 / points[0].Bpm;
         var minNoteTime = rawNotes.Min(n => n.StartSec);
         if (minNoteTime < anchor)
             anchor -= Math.Ceiling((anchor - minNoteTime) / (4.0 * firstLen)) * 4.0 * firstLen;
 
-        points = [(anchor, points[0].Bpm, points[0].Meter), .. points.Where(p => p.TimeSec > anchor)];
+        // A pickup extends the first timing section by whole measures.
+        // It does not introduce an additional red line.
+        points[0] = (anchor, points[0].Bpm, points[0].Meter);
         var beats = new List<double>(points.Count) { 0.0 };
         for (var i = 1; i < points.Count; i++)
             beats.Add(beats[^1] + (points[i].TimeSec - points[i - 1].TimeSec) * points[i - 1].Bpm / 60.0);
 
+        // Repeated red lines can restart the same beat clock a fraction of a
+        // millisecond early. Snap against each local clock, then play one grid.
+        var localStarts = points.Select(p => p.TimeSec).ToList();
+        var localBeats = new double[points.Count];
+        var steady = correctTimingDrift && points.Count > 1 &&
+            points.All(p => Math.Abs(p.Bpm - points[0].Bpm) < 1e-7 && p.Meter == points[0].Meter);
+        var repair = steady;
+        for (var i = 1; repair && i < points.Count; i++)
+        {
+            var duration = localStarts[i] - localStarts[i - 1];
+            var count = Math.Round(duration / firstLen);
+            localBeats[i] = localBeats[i - 1] + count;
+            repair = count >= 1 && Math.Abs(duration - count * firstLen) <= 0.001001 &&
+                Math.Abs(localStarts[i] - anchor - localBeats[i] * firstLen) <= 0.015;
+        }
+        // Some maps restart the beat clock after an intro. Later points can
+        // include fractional beats, so fit them to the new origin directly.
+        double? verifiedAnchor = null;
+        if (!repair && steady && sync != null && Math.Abs(rate - 1) < 1e-9)
+        {
+            var firstBeat = Math.Round(beats[1]);
+            var laterAnchor = localStarts[1] - firstBeat * firstLen;
+            var jump = Math.Abs(laterAnchor - anchor);
+            var candidate = jump >= 0.012 && jump <= Math.Min(0.060, firstLen * 0.1);
+            for (int i = 1; candidate && i < points.Count; i++)
+            {
+                var at = (localStarts[i] - laterAnchor) / firstLen;
+                localBeats[i] = Math.Round(at * 4) / 4;
+                candidate = localBeats[i] > localBeats[i - 1] &&
+                    Math.Abs(at - localBeats[i]) * firstLen <= 0.001001;
+            }
+            if (candidate)
+            {
+                try
+                {
+                    var shift = await sync.CheckResetAsync(audio, laterAnchor * 1000, firstLen * 1000,
+                        minNoteTime * 1000, localStarts[1] * 1000, rawNotes.Max(n => n.EndSec ?? n.StartSec) * 1000, ct);
+                    if (shift.HasValue)
+                    {
+                        repair = true;
+                        verifiedAnchor = laterAnchor + shift.Value / 1000.0;
+                        warnings.Add($"Audio confirmed a continuous beat across the reset at beat {firstBeat}. " +
+                            $"Opening adjusted by {(verifiedAnchor.Value - anchor) * 1000:F1} ms, later section by {shift.Value} ms.");
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception or UnauthorizedAccessException)
+                {
+                    warnings.Add($"Timing reset kept. {ex.Message}");
+                }
+            }
+        }
+
+        // Repeated same-tempo resets can occur between beats. Fit each
+        // against the original clock, never the preceding rounded position.
+        if (!repair && steady && sync != null && points.Count >= 3 && Math.Abs(rate - 1) < 1e-9)
+        {
+            var candidate = true;
+            for (int i = 1; i < points.Count; i++)
+            {
+                localBeats[i] = Math.Round(beats[i] * 4) / 4;
+                if (localBeats[i] <= localBeats[i - 1] ||
+                    Math.Abs(beats[i] - localBeats[i]) * firstLen > Math.Min(0.015, firstLen / 16))
+                {
+                    candidate = false;
+                    break;
+                }
+            }
+            if (candidate)
+            {
+                try
+                {
+                    var shift = await sync.CheckRepeatedGridAsync(audio, anchor * 1000, firstLen * 1000,
+                        minNoteTime * 1000, rawNotes.Max(n => n.EndSec ?? n.StartSec) * 1000, localBeats, ct);
+                    if (shift.HasValue)
+                    {
+                        repair = true;
+                        verifiedAnchor = anchor + shift.Value / 1000.0;
+                        warnings.Add($"Aligned {points.Count} same-BPM sections on one audio grid. Offset adjustment {shift.Value} ms.");
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception or UnauthorizedAccessException)
+                {
+                    warnings.Add($"Timing resets kept. {ex.Message}");
+                }
+            }
+        }
+
+        // A small phase reset inside a multi-tempo song must not change the
+        // tick origin of every subsequent BPM, meter and scroll event.
+        var sectionRepair = correctTimingDrift && !steady && points.Count > 2 &&
+            TryAlignSections(points, localBeats);
+        var sectionTimes = new double[points.Count];
+        if (sectionRepair)
+        {
+            sectionTimes[0] = anchor;
+            for (int i = 1; i < points.Count; i++)
+            {
+                beats[i] = localBeats[i];
+                sectionTimes[i] = sectionTimes[i - 1] + (beats[i] - beats[i - 1]) * 60 / points[i - 1].Bpm;
+            }
+            warnings.Add("Aligned a same-BPM reset using local timing. Tempo and meter changes preserved.");
+            if (sync != null && Math.Abs(rate - 1) < 1e-9)
+            {
+                try
+                {
+                    var sections = points.Select((p, i) => (sectionTimes[i] * 1000, 60000 / p.Bpm,
+                        (i + 1 < points.Count ? sectionTimes[i + 1] : rawNotes[^1].StartSec) * 1000)).ToList();
+                    var shift = await sync.FindSectionShiftAsync(audio, sections, ct);
+                    if (shift != 0)
+                    {
+                        verifiedAnchor = anchor + shift / 1000.0;
+                        warnings.Add($"Audio sync adjusted the aligned grid by {shift:+0;-0} ms.");
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception or UnauthorizedAccessException)
+                {
+                    warnings.Add($"Audio sync skipped. {ex.Message}");
+                }
+            }
+        }
+
+        double CorrectTime(double time)
+        {
+            if (!repair && !sectionRepair) return time;
+            var i = Math.Max(0, UpperBound(localStarts, time) - 1);
+            var origin = sectionRepair ? sectionTimes[i] : anchor + localBeats[i] * firstLen;
+            return origin + (time - localStarts[i]);
+        }
+        if (repair)
+        {
+            var drift = (anchor + localBeats[^1] * firstLen - localStarts[^1]) * 1000;
+            if (verifiedAnchor == null) warnings.Add($"Consolidated {points.Count} same-tempo timing points. Final grid adjustment {drift:+0.00;-0.00;0} ms.");
+            points.RemoveRange(1, points.Count - 1);
+        }
+
         var gridMap = new SortedDictionary<double, (double Bpm, int Meter)>();
         for (var i = 0; i < points.Count; i++)
             gridMap[SmNoteData.RoundToTick(beats[i])] = (points[i].Bpm, points[i].Meter);
+
+        var localGrid = correctTimingDrift && !repair && !sectionRepair &&
+            points.Zip(points.Skip(1)).Any(pair => Math.Abs(pair.First.Bpm - pair.Second.Bpm) < 1e-7) &&
+            MapLocalSections(points, rawNotes, gridMap);
+        if (localGrid)
+            warnings.Add("Used local note grids and short tempo adjustments between rows to preserve reset timing.");
 
         var grid = gridMap.Select(kv => (TickBeat: kv.Key, kv.Value.Bpm, kv.Value.Meter)).ToList();
         var gridTimes = new List<double>(grid.Count) { anchor };
@@ -686,8 +1009,8 @@ public static class StepManiaConverter
 
         var song = new SmSong { IsSsc = true };
         song.Tags["VERSION"] = "0.83";
-        song.Tags["TITLE"] = OsuFile.GetKv(md, "TitleUnicode") ?? OsuFile.GetKv(md, "Title") ?? entry.Title;
-        song.Tags["TITLETRANSLIT"] = OsuFile.GetKv(md, "Title") ?? entry.Title;
+        song.Tags["TITLE"] = NullIfEmpty(OsuFile.GetKv(md, "TitleUnicode")) ?? NullIfEmpty(OsuFile.GetKv(md, "Title")) ?? entry.Title;
+        song.Tags["TITLETRANSLIT"] = NullIfEmpty(OsuFile.GetKv(md, "Title")) ?? "";
         song.Tags["ARTIST"] = OsuFile.GetKv(md, "ArtistUnicode") ?? OsuFile.GetKv(md, "Artist") ?? entry.Artist;
         song.Tags["ARTISTTRANSLIT"] = OsuFile.GetKv(md, "Artist") ?? entry.Artist;
         song.Tags["ORIGIN"] = OsuFile.GetKv(md, "Source") ?? "";
@@ -703,10 +1026,10 @@ public static class StepManiaConverter
         song.Tags["SAMPLELENGTH"] = (12.0 / rate).ToString("F6", CultureInfo.InvariantCulture);
         song.Tags["BPMS"] = string.Join(",", grid.Select(g =>
             string.Format(CultureInfo.InvariantCulture, "{0:G}={1:F9}", g.TickBeat, g.Bpm * rate)));
-        song.Tags["TIMESIGNATURES"] = string.Join(",", grid.Select(g =>
+        song.Tags["TIMESIGNATURES"] = string.Join(",", grid.Where((g, i) => !localGrid || i == 0 || g.Meter != grid[i - 1].Meter).Select(g =>
             string.Format(CultureInfo.InvariantCulture, "{0:G}={1}=4", g.TickBeat, g.Meter)));
         song.Tags["SCROLLS"] = sv.Count > 0
-            ? string.Join(",", sv.Select(s => string.Format(CultureInfo.InvariantCulture, "{0:G}={1:F9}", BeatAt(s.TimeSec), s.Ratio)))
+            ? string.Join(",", sv.Select(s => string.Format(CultureInfo.InvariantCulture, "{0:G}={1:F9}", BeatAt(CorrectTime(s.TimeSec)), s.Ratio)))
             : "0=1";
 
         var noteEvents = new List<(long Tick, int Col, char Code)>();
@@ -715,7 +1038,7 @@ public static class StepManiaConverter
 
         foreach (var (tSec, col, endSec) in rawNotes)
         {
-            var headBeat = BeatAt(tSec);
+            var headBeat = BeatAt(CorrectTime(tSec));
             var headTick = SmNoteData.BeatToTick(headBeat);
             if (!taken.Add((headTick, col)))
                 throw new ArgumentException("StepMania tick quantization collides notes in one lane; cannot preserve the chart.");
@@ -725,7 +1048,7 @@ public static class StepManiaConverter
 
             if (endSec is { } es)
             {
-                var tailBeat = BeatAt(es);
+                var tailBeat = BeatAt(CorrectTime(es));
                 var tailTick = SmNoteData.BeatToTick(tailBeat);
                 if (!taken.Add((tailTick, col)))
                     throw new ArgumentException("StepMania tick quantization collides notes in one lane; cannot preserve the chart.");
@@ -749,8 +1072,16 @@ public static class StepManiaConverter
         song.Charts.Add(smChart);
 
         var checkEngine = SmTimingEngine.FromSong(song);
-        var errorMs = pairs.Max(p => Math.Abs(checkEngine.TimeAt(p.Beat) - p.OrigTimeSec / rate) * 1000.0);
-        if (strict && errorMs > 2.0)
+        var errorMs = pairs.Max(p =>
+        {
+            var rendered = checkEngine.TimeAt(p.Beat);
+            if (!repair && !sectionRepair) return Math.Abs(rendered - p.OrigTimeSec / rate) * 1000;
+            // Compare on the original local clock at osu!'s whole-ms resolution.
+            // Deliberate drift and audio corrections are reported separately.
+            var localMs = (rendered * rate - (CorrectTime(p.OrigTimeSec) - p.OrigTimeSec)) * 1000;
+            return Math.Abs(Math.Round(localMs) - Math.Round(p.OrigTimeSec * 1000)) / rate;
+        });
+        if (strict && errorMs > 2.0 + 1e-6)
             throw new ArgumentException($"StepMania tick grid would shift judgments by up to {errorMs:F3} ms; turn off Strict sync to export with this measured deviation.");
         if (errorMs > 0.5)
             warnings.Add($"StepMania tick-grid sync deviation up to {errorMs:F3} ms");
@@ -764,10 +1095,74 @@ public static class StepManiaConverter
             warnings.Add("Video/storyboard flattened to a static background");
         }
 
-        var folder = Path.GetDirectoryName(entry.Path) ?? "";
-        var audio = ResolveAsset(folder, OsuFile.GetKv(general, "AudioFilename"), required: true)
-            ?? throw new FileNotFoundException("Missing audio attachment.");
         var bg = OsuFile.FindBackgroundPath(entry.Path);
+
+        // Strict sync checks the local snap error before the intentional offset.
+        if (verifiedAnchor.HasValue)
+            song.Tags["OFFSET"] = (-verifiedAnchor.Value / rate).ToString("F9", CultureInfo.InvariantCulture);
+
+        // Only use genuine tempo changes as evidence, never synthetic bridges.
+        // Apply after quantization so a clock correction cannot change note rows.
+        if (sync != null && !verifiedAnchor.HasValue && Math.Abs(rate - 1) < 1e-9 &&
+            points.Count >= 3 && points.Any(p => Math.Abs(p.Bpm - points[0].Bpm) > 1e-7))
+        {
+            try
+            {
+                var endMs = rawNotes.Max(n => n.EndSec ?? n.StartSec) * 1000;
+                var sections = points.Select((p, i) => (p.TimeSec * 1000, 60000 / p.Bpm,
+                    i + 1 < points.Count ? points[i + 1].TimeSec * 1000 : endMs)).ToList();
+                var match = await sync.FindTransitionAsync(audio, sections, ct);
+                if (match is { } correction)
+                {
+                    var point = points[correction.Index];
+                    var index = gridTimes.FindIndex(t => Math.Abs(t - point.TimeSec) <= .001001);
+                    if (index > 0 && Math.Abs(point.Bpm - points[correction.Index - 1].Bpm) > 1e-7)
+                    {
+                        var boundary = grid[index].TickBeat;
+                        var previous = grid[index - 1];
+                        var last = pairs.Where(p => p.Beat < boundary).Select(p => p.Beat)
+                            .DefaultIfEmpty(previous.TickBeat).Max();
+                        var from = Math.Max(last, previous.TickBeat);
+                        var duration = (boundary - from) * 60000 / previous.Bpm;
+                        bool crosses = rawNotes.Any(n => n.StartSec < point.TimeSec &&
+                            n.EndSec is double tail && tail >= point.TimeSec);
+                        if (!crosses && duration >= Math.Max(250, Math.Abs(correction.Shift) * 10) &&
+                            pairs.Any(p => p.Beat == boundary))
+                        {
+                            var adjusted = 60000 * (boundary - from) / (duration + correction.Shift);
+                            gridMap[from] = (adjusted, previous.Meter);
+                            song.Tags["BPMS"] = string.Join(",", gridMap.Select(g =>
+                                string.Format(CultureInfo.InvariantCulture, "{0:G}={1:F9}", g.Key, g.Value.Bpm)));
+                            warnings.Add($"Audio sync shifted beat {boundary:G} onward by {correction.Shift:+0;-0} ms in an empty gap.");
+                        }
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception or UnauthorizedAccessException)
+            {
+                warnings.Add($"Audio sync skipped. {ex.Message}");
+            }
+        }
+
+        if (localGrid && steady && sync != null && Math.Abs(rate - 1) < 1e-9)
+        {
+            try
+            {
+                var fit = await sync.FitClockAsync(audio, localStarts.Select(x => x * 1000).ToList(),
+                    firstLen * 1000, rawNotes.Max(n => n.EndSec ?? n.StartSec) * 1000, ct);
+                if (fit is { } clockFit)
+                {
+                    song.Tags["OFFSET"] = (-anchor - clockFit.Offset / 1000).ToString("F9", CultureInfo.InvariantCulture);
+                    song.Tags["BPMS"] = string.Join(",", grid.Select(g =>
+                        string.Format(CultureInfo.InvariantCulture, "{0:G}={1:F9}", g.TickBeat, g.Bpm / (1 + clockFit.Slope))));
+                    warnings.Add($"Audio grid adjusted by {clockFit.Offset:F1} ms and {clockFit.Slope * 1e6:F1} ppm.");
+                }
+            }
+            catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception or UnauthorizedAccessException)
+            {
+                warnings.Add($"Audio sync skipped. {ex.Message}");
+            }
+        }
 
         return new OsuToSmModel(
             entry,
@@ -778,7 +1173,12 @@ public static class StepManiaConverter
             audio,
             bg,
             warnings.Distinct().OrderBy(w => w).ToList(),
-            errorMs);
+            errorMs)
+        {
+            SyncGridMs = !verifiedAnchor.HasValue && points.Count == 1 && Math.Abs(rate - 1) < 1e-9
+                ? (anchor * 1000, firstLen * 1000, minNoteTime * 1000, rawNotes.Max(n => n.EndSec ?? n.StartSec) * 1000)
+                : null
+        };
     }
 
     public static async Task<ConversionBatchResult> ConvertBatchAsync(
@@ -807,6 +1207,7 @@ public static class StepManiaConverter
             throw new ArgumentException("Choose an existing output folder.");
 
         var smModels = new List<SmToOsuModel>();
+        var beatSync = new BeatSync(request.FfmpegPath);
         var osuModels = new List<OsuToSmModel>();
         var failures = new List<string>();
         var warnings = new List<string>();
@@ -843,9 +1244,33 @@ public static class StepManiaConverter
                     smModels.Add(model);
                 }
                 else
-                    osuModels.Add(BuildOsuToSmModel(info, request.Rate, request.StrictSync, request.Meter, request.Approximate, request.MinimumHoldMs));
+                {
+                    var model = await BuildOsuModelAsync(info, request.Rate, request.StrictSync, request.Meter,
+                        request.Approximate, request.MinimumHoldMs, request.CorrectTimingDrift,
+                        request.AutoSyncAudio ? beatSync : null, ct);
+                    if (request.AutoSyncAudio && model.SyncGridMs is { } grid)
+                    {
+                        progress?.Report((0.35 * i / entries.Count, $"Checking audio sync · {info.Title}"));
+                        try
+                        {
+                            var shift = await beatSync.FindShiftAsync(model.AudioPath, grid.Anchor, grid.Beat,
+                                grid.Start, grid.End, ct);
+                            if (shift != 0)
+                            {
+                                model.Song.Tags["OFFSET"] = (-(grid.Anchor + shift) / 1000).ToString("F9", CultureInfo.InvariantCulture);
+                                model.Warnings.Add($"Audio sync moved notes by {shift:+0;-0} ms.");
+                            }
+                        }
+                        catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception or UnauthorizedAccessException)
+                        {
+                            model.Warnings.Add($"Audio sync skipped. {ex.Message}");
+                        }
+                    }
+                    ct.ThrowIfCancellationRequested();
+                    osuModels.Add(model);
+                }
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 failures.Add($"{info.Title} [{info.Version}]: {ex.Message}");
             }
@@ -1124,8 +1549,12 @@ public static class StepManiaConverter
                     try
                     {
                         var first = models[0];
-                        var songTitle = first.Song.GetTag("TITLE");
-                        var songArtist = first.Song.GetTag("ARTIST");
+                        var songTitle = NullIfEmpty(RateBuilder.SafeName(first.Song.GetTag("TITLETRANSLIT").Trim()))
+                            ?? NullIfEmpty(RateBuilder.SafeName(first.Song.GetTag("TITLE").Trim())) ?? "Untitled";
+                        if (System.Text.RegularExpressions.Regex.IsMatch(songTitle, @"^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\.|$)",
+                            System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                            songTitle = "_" + songTitle;
+                        songTitle = FitSongName(songTitle, 160);
                         var mediaCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
                         async Task<string> PrepareAudioAsync(string srcAudio)
@@ -1133,11 +1562,23 @@ public static class StepManiaConverter
                             if (mediaCache.TryGetValue(srcAudio, out var cached))
                                 return cached;
 
-                            var suffix = isOneX ? Path.GetExtension(srcAudio) : ".mp3";
+                            var useOgg = isOneX && request.ExportOgg &&
+                                !Path.GetExtension(srcAudio).Equals(".ogg", StringComparison.OrdinalIgnoreCase);
+                            var useWav = isOneX && !request.ExportOgg && request.SyncMp3AsWav &&
+                                !Path.GetExtension(srcAudio).Equals(".wav", StringComparison.OrdinalIgnoreCase);
+                            var suffix = useOgg ? ".ogg" : useWav ? ".wav" : isOneX ? Path.GetExtension(srcAudio) : ".mp3";
                             var name = "audio" + (mediaCache.Count == 0 ? "" : $" {mediaCache.Count + 1}") + suffix;
                             var dest = Path.Combine(folder, name);
 
-                            if (isOneX)
+                            if (useWav || useOgg)
+                            {
+                                var exe = string.IsNullOrWhiteSpace(request.FfmpegPath)
+                                    ? FfmpegService.FindFfmpeg() : request.FfmpegPath;
+                                if (exe == null) throw new IOException("Missing FFmpeg. Choose Original to copy source audio.");
+                                if (useOgg) await VorbisExport.EncodeAsync(exe, srcAudio, dest, ct);
+                                else await FfmpegService.DecodeToWavAsync(exe, srcAudio, dest, ct: ct);
+                            }
+                            else if (isOneX)
                             {
                                 File.Copy(srcAudio, dest, overwrite: true);
                             }
@@ -1165,7 +1606,7 @@ public static class StepManiaConverter
                             var chart = m.Chart;
                             chart.Tags["MUSIC"] = await PrepareAudioAsync(m.AudioPath);
                             foreach (var tf in new[] { "BPMS", "STOPS", "DELAYS", "WARPS", "OFFSET", "TIMESIGNATURES", "SCROLLS", "SPEEDS", "FAKES" })
-                                chart.Tags[tf] = merged.Tags.TryGetValue(tf, out var val) ? val : (tf == "OFFSET" ? "0" : "");
+                                chart.Tags[tf] = m.Song.Tags.TryGetValue(tf, out var val) ? val : (tf == "OFFSET" ? "0" : "");
 
                             var baseName = chart.GetTag("CHARTNAME");
                             var candidate = baseName;
@@ -1179,11 +1620,11 @@ public static class StepManiaConverter
                             merged.Charts.Add(chart);
                         }
 
-                        await File.WriteAllBytesAsync(Path.Combine(folder, "charts.ssc"), Encoding.UTF8.GetBytes(merged.SerializeSsc()), ct);
+                        await File.WriteAllBytesAsync(Path.Combine(folder, songTitle + ".ssc"), Encoding.UTF8.GetBytes(merged.SerializeSsc()), ct);
 
-                        var baseLabel = RateBuilder.SafeName($"{songArtist} - {songTitle} [{first.Song.GetTag("SUBTITLE")}]");
-                        if (baseLabel.Length > 100) baseLabel = baseLabel[..100];
-                        var preferred = $"{baseLabel} [jt x{RateBuilder.FormatRate(request.Rate)}]";
+                        var difficulty = RateBuilder.SafeName(first.Song.GetTag("SUBTITLE")).Trim();
+                        var preferred = difficulty.Length == 0 ? songTitle : $"{songTitle} [{FitSongName(difficulty, 75)}]";
+                        if (!isOneX) preferred += $" [jt x{RateBuilder.FormatRate(request.Rate)}]";
 
                         var targetDir = outputRoot;
                         var origin = NullIfEmpty(first.Song.GetTag("ORIGIN"));
@@ -1255,6 +1696,18 @@ public static class StepManiaConverter
         result.CollectionPaths.AddRange(collections);
         result.NewPackages.AddRange(newPackages);
         return result;
+    }
+
+    private static string FitSongName(string value, int byteLimit)
+    {
+        var result = new StringBuilder();
+        foreach (var rune in value.EnumerateRunes())
+        {
+            byteLimit -= rune.Utf8SequenceLength;
+            if (byteLimit < 0) break;
+            result.Append(rune.ToString());
+        }
+        return NullIfEmpty(result.ToString().TrimEnd(' ', '.')) ?? "Untitled";
     }
 
     private static string GetPackDirectory(string chartPath)

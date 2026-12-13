@@ -200,6 +200,17 @@
             <CheckBox Content="Include external attachments within pack"
                       IsChecked="{Binding IncludeExternalAssets}" IsVisible="{Binding IsSmToOsu}"
                       ToolTip.Tip="Allow shared audio and artwork within the chart folder’s parent pack. Unchecked skips external artwork; external audio must be enabled to convert." FontSize="12" />
+            <CheckBox Content="Correct timing drift" IsChecked="{Binding CorrectTimingDrift}"
+                      ToolTip.Tip="Snap notes using each local timing point and remove small rounding resets on steady-tempo charts."
+                      IsVisible="{Binding IsOsuToSm}" FontSize="12" />
+            <CheckBox Content="Auto-sync with audio" IsChecked="{Binding AutoSyncAudio}"
+                      ToolTip.Tip="Check the audio during export. Shift the offset only when three sections agree on a steady beat."
+                      IsVisible="{Binding IsOsuToSm}" FontSize="12" />
+            <StackPanel Orientation="Horizontal" Spacing="10" IsVisible="{Binding IsOsuToSm}">
+              <TextBlock Text="Export audio" VerticalAlignment="Center" FontSize="12" />
+              <ComboBox ItemsSource="{Binding AudioFormats}" SelectedItem="{Binding ExportAudioFormat}" MinWidth="122"
+                        ToolTip.Tip="OGG compresses audio and reuses existing OGG files. WAV uses more space. Original copies the source file." />
+            </StackPanel>
             <CheckBox Content="Strict sync (≤ 2.0 ms StepMania tick drift)" IsChecked="{Binding StrictSync}"
                       IsVisible="{Binding IsOsuToSm}" FontSize="12" />
             <CheckBox Content="Allow gameplay approximations (mines / rolls / lifts / hitsounds)"

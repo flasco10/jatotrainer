@@ -79,6 +79,7 @@ public sealed class ConversionWarningTests
         try
         {
             vm.LoadPreferences(new ConverterPreferences { Direction = ConversionDirection.OsuToSm, FollowOsu = false }, () => { });
+            vm.ExportAudioFormat = "Original"; // This fixture has a placeholder WAV.
             vm.SourcePath = chart;
             vm.OutputPath = folder;
             await vm.ScanSourceCommand.ExecuteAsync(null);

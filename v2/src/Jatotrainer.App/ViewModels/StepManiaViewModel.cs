@@ -155,6 +155,9 @@ public sealed partial class StepManiaViewModel : ObservableObject
         profile.MinimumHoldText = MinimumHoldText;
         profile.OdText = OdText;
         profile.HpText = HpText;
+        profile.CorrectTimingDrift = CorrectTimingDrift;
+        profile.AutoSyncAudio = AutoSyncAudio;
+        profile.ExportAudioFormat = ExportAudioFormat;
         profile.StrictSync = StrictSync;
         profile.Approximate = Approximate;
         profile.IncludeExternalAssets = IncludeExternalAssets;
@@ -183,6 +186,10 @@ public sealed partial class StepManiaViewModel : ObservableObject
         MinimumHoldText = p.MinimumHoldText;
         OdText = p.OdText;
         HpText = p.HpText;
+        CorrectTimingDrift = p.CorrectTimingDrift;
+        AutoSyncAudio = p.AutoSyncAudio;
+        ExportAudioFormat = p.ExportAudioFormat is "OGG" or "WAV" or "Original"
+            ? p.ExportAudioFormat : p.SyncMp3AsWav ? "OGG" : "Original";
         StrictSync = p.StrictSync;
         Approximate = p.Approximate;
         IncludeExternalAssets = p.IncludeExternalAssets;
@@ -209,7 +216,7 @@ public sealed partial class StepManiaViewModel : ObservableObject
         base.OnPropertyChanged(e);
         if (e.PropertyName is nameof(SourcePath) or nameof(OutputPath) or nameof(FilterText)
             or nameof(RemoveMiniHolds) or nameof(SeparatePackSongs) or nameof(MinimumHoldText) or nameof(OdText) or nameof(HpText)
-            or nameof(StrictSync) or nameof(Approximate)
+            or nameof(CorrectTimingDrift) or nameof(ExportAudioFormat) or nameof(AutoSyncAudio) or nameof(StrictSync) or nameof(Approximate)
             or nameof(IncludeMsd) or nameof(MsdVersion) or nameof(MsdPlacement) or nameof(MsdCustomTemplate)
             or nameof(IncludeExternalAssets) or nameof(FollowOsu))
             SavePreferences();
@@ -356,6 +363,10 @@ public sealed partial class StepManiaViewModel : ObservableObject
     [ObservableProperty] private string _minimumHoldText = "50";
     [ObservableProperty] private string _odText = "8";
     [ObservableProperty] private string _hpText = "5";
+    [ObservableProperty] private bool _correctTimingDrift = true;
+    [ObservableProperty] private bool _autoSyncAudio = true;
+    public IReadOnlyList<string> AudioFormats { get; } = ["OGG", "WAV", "Original"];
+    [ObservableProperty] private string _exportAudioFormat = "OGG";
     [ObservableProperty] private bool _strictSync = true;
     [ObservableProperty] private bool _approximate = true;
     [ObservableProperty] private bool _includeExternalAssets = true;
@@ -662,6 +673,10 @@ public sealed partial class StepManiaViewModel : ObservableObject
                 SeparatePackSongs = IsSmToOsu && SeparatePackSongs,
                 Od = od,
                 Hp = hp,
+                CorrectTimingDrift = CorrectTimingDrift,
+                AutoSyncAudio = AutoSyncAudio,
+                SyncMp3AsWav = ExportAudioFormat == "WAV",
+                ExportOgg = ExportAudioFormat == "OGG",
                 StrictSync = StrictSync,
                 Approximate = Approximate,
                 IncludeExternalAssets = IncludeExternalAssets,

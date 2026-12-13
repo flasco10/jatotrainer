@@ -119,6 +119,16 @@ Both converter directions export at 1.0×. OD and HP are available for osu!mania
 
 When exporting to osu!mania, the converter checks whether BPM changes would alter scroll speed. If so, it lists the affected difficulties and asks whether to keep just their first BPM. **Yes** removes later BPMs and inherited scroll changes from those difficulties. Their editor grid and barlines then follow the first BPM. **No** keeps their converted timing and scroll changes. Either choice preserves note and hold timestamps.
 
+For **.osu → .ssc**, the song folder uses `Title [Difficulty]` and the file uses `Title.ssc`. Both prefer the transliterated title and fall back to the original. Unicode titles and difficulty names stay in the chart.
+
+The following saved options are enabled by default. **Correct timing drift** rebuilds a steady grid when repeated points at the same BPM and meter differ from whole beats by at most 1 ms per interval and 15 ms overall. **Auto-sync with audio** checks three sections during export and adjusts the offset by up to 35 ms only when the beats agree. With both options enabled, the converter also checks for a same-BPM reset after the intro. It aligns the two sections only if the audio confirms one steady beat before and after the reset. For less precise drum hits, a second pass checks the median attack in each third of the song. On mixed-tempo charts, drift correction also checks small same-BPM resets against the following section. It preserves genuine fractional timing points. A repaired multi-tempo chart gets an audio offset adjustment only when at least three long sections support a consistent shift. Short or ambiguous charts keep their offset. For multiple same-tempo resets near fractional beats, the converter checks that the same audio pulse repeats across every section before aligning the notes.
+
+If a steady grid cannot be verified, the converter checks the subdivisions after each reset. It can adjust the tempo briefly between note rows to preserve the original note times.
+
+**Export audio** defaults to OGG Vorbis for compact files. Existing OGG files are copied. Choose WAV for uncompressed audio or Original to copy the source directly. The new setting replaces the previous WAV checkbox. Users who disabled WAV keep Original.
+
+Turn off drift correction and audio sync to keep the original timing behavior. Strict sync checks grid rounding separately from these corrections, using the source chart’s whole-millisecond precision for repaired grids.
+
 **Include external attachments within pack** and **Allow gameplay approximations** are enabled by default. This update applies the new defaults once to existing converter profiles; subsequent changes remain saved. The SM Meter control has been removed, and exported StepMania charts use the converter's standard meter value.
 
 If an export fails, a warning panel appears above the export button with the error details and relevant recovery advice. Timing-drift failures recommend disabling **Strict sync**; note collisions and unsupported keysounds receive different advice. **Apply suggested options** changes only the recommended options and leaves the retry to you. Successful exports from a partially failed batch remain available.

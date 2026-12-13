@@ -5,8 +5,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Content Include="Audio/OggVorbisEncoder-LICENSE.txt" Link="licenses/OggVorbisEncoder-LICENSE.txt"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <!-- Same SkiaSharp as Avalonia 11.2.5 uses, so the app ships one copy. -->
     <PackageReference Include="SkiaSharp" Version="2.88.9" />
+    <PackageReference Include="OggVorbisEncoder" Version="1.2.2" />
     <ProjectReference Include="..\..\..\vendor\piotrekol\OsuMemoryDataProvider\OsuMemoryDataProvider.csproj" />
   </ItemGroup>
   <ItemGroup>

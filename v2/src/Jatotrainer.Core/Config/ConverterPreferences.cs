@@ -26,6 +26,10 @@ public sealed class ConverterProfile
     public string MinimumHoldText { get; set; } = "50";
     public string OdText { get; set; } = "8";
     public string HpText { get; set; } = "5";
+    public bool CorrectTimingDrift { get; set; } = true;
+    public string? ExportAudioFormat { get; set; }
+    public bool SyncMp3AsWav { get; set; } = true;
+    public bool AutoSyncAudio { get; set; } = true;
     public bool StrictSync { get; set; } = true;
     public bool Approximate { get; set; } = true;
     public bool IncludeExternalAssets { get; set; } = true;

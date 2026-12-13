@@ -636,6 +636,376 @@ public sealed class StepManiaConverterTests : IDisposable
     }
 
     [Fact]
+    public void LocalRedLinesSnapNotesBeforeRemovingRoundingDrift()
+    {
+        var times = new[] { 266, 2932, 13598, 40264, 42930, 64263, 66929, 93595,
+            104261, 106927, 117593, 122926, 123259, 141592, 152258, 153591 };
+        var path = WriteSampleOsu(timing: string.Join("\n", times.Select(t => $"{t},333.333333333333,4,2,0,100,1,0")),
+            objects: "64,192,266,1,0,0:0:0:0:\n320,192,66115,1,0,0:0:0:0:\n192,192,153591,128,0,153924:0:0:0:0:");
+        var entry = new ConversionCatalogEntry { Path = path };
+        var model = StepManiaConverter.BuildOsuToSmModel(entry);
+        Assert.Equal("0=180.000000000", model.Song.GetTag("BPMS"));
+        Assert.Equal("-0.266000000", model.Song.GetTag("OFFSET"));
+        var events = SmNoteData.Parse(model.Chart.NotesRaw).Events;
+        Assert.Equal(460d, events.Last().StartBeat);
+        Assert.Equal(461d, events.Last().TailBeat);
+        var original = StepManiaConverter.BuildOsuToSmModel(entry, strict: false, correctTimingDrift: false);
+        Assert.Equal(16, original.Song.GetTag("BPMS").Split(',').Length);
+    }
+
+    [Theory]
+    [InlineData("2000,500,3")]
+    [InlineData("2000,250,4")]
+    [InlineData("2030,500,4")]
+    public void RetainsMeterTempoAndDeliberateResets(string second)
+    {
+        var path = WriteSampleOsu(timing: $"0,500,4,2,0,100,1,0\n{second},2,0,100,1,0");
+        var model = StepManiaConverter.BuildOsuToSmModel(new ConversionCatalogEntry { Path = path }, strict: false);
+        Assert.Equal(2, model.Song.GetTag("BPMS").Split(',').Length);
+    }
+
+    [Theory]
+    [InlineData(1835, true, 8.0)]
+    [InlineData(1835, false, 7.958333333333333)]
+    [InlineData(1833, true, 7.958333333333333)]
+    public void MixedTempoResetAlignsOnlyWhenItMissesTheLocalTickGrid(int reset, bool correct, double expected)
+    {
+        // 4 beats at 320, 2 at 290 and 2 at 280. An actual 96th
+        // pickup lands at 1833 ms and must keep its fractional position.
+        var timing = $"250,187.5,6,2,0,100,1,0\n1000,206.896551724,4,2,0,100,1,0\n" +
+            $"1413,214.285714286,4,2,0,100,1,0\n{reset},214.285714286,4,2,0,100,1,0\n" +
+            $"{reset},-100,4,2,0,100,0,0\n{reset + 1714},187.5,4,2,0,100,1,0";
+        var path = WriteSampleOsu(timing: timing,
+            objects: $"64,192,250,1,0,0:0:0:0:\n192,192,{reset},128,0,{reset + 107}:0:0:0:0:\n320,192,{reset + 1714},1,0,0:0:0:0:");
+        var model = StepManiaConverter.BuildOsuToSmModel(new ConversionCatalogEntry { Path = path },
+            strict: correct && reset == 1835, correctTimingDrift: correct);
+        var events = SmNoteData.Parse(model.Chart.NotesRaw).Events;
+        Assert.Equal(expected, events[1].StartBeat, 8);
+        Assert.Equal(expected + 0.5, events[1].TailBeat!.Value, 8);
+        Assert.Equal(expected + 8, events[2].StartBeat, 8);
+        Assert.StartsWith("0=6=4,4=4=4", model.Song.GetTag("TIMESIGNATURES"));
+        if (expected == 8)
+        {
+            Assert.StartsWith("8=1.", model.Song.GetTag("SCROLLS"));
+            Assert.Contains(",16=320.", model.Song.GetTag("BPMS"));
+        }
+    }
+
+    [Fact]
+    public void PickupDoesNotCreateADuplicateRedLine()
+    {
+        var path = WriteSampleOsu(timing: "1750,333.333333333333,4,2,0,100,1,0",
+            objects: "192,192,1708,5,0,0:0:0:0:\n64,192,1749,128,0,1916:0:0:0:0:");
+        var model = StepManiaConverter.BuildOsuToSmModel(new ConversionCatalogEntry { Path = path },
+            correctTimingDrift: false);
+        Assert.Equal("-0.416666667", model.Song.GetTag("OFFSET"));
+        Assert.Equal("0=180.000000000", model.Song.GetTag("BPMS"));
+    }
+
+    [Theory]
+    [InlineData(19, 19, true, "-0.285000000")]
+    [InlineData(-12, -12, true, "-0.254000000")]
+    [InlineData(19, -15, true, "-0.266000000")]
+    [InlineData(19, 19, false, "-0.266000000")]
+    [InlineData(27, 27, true, "-0.293000000", true)]
+    [InlineData(27, 27, true, "-0.293000000", false, true)]
+    [InlineData(27, -10, true, "-0.266000000", false, true)]
+    [InlineData(0, 0, true, "-0.266000000", false, true)]
+    public async Task AudioSyncRequiresAgreementAcrossSong(int startShift, int endShift, bool enabled, string expected,
+        bool noisy = false, bool varied = false)
+    {
+        if (Jatotrainer.Core.Audio.FfmpegService.FindFfmpeg() is null) return;
+        var beats = varied ? 135 : 60;
+        var path = WriteSampleOsu(timing: "266,500,4,2,0,100,1,0",
+            objects: $"64,192,266,1,0,0:0:0:0:\n192,192,{266 + beats * 500},1,0,0:0:0:0:");
+        var samples = new byte[(beats * 500 + 1000) * 48];
+        for (var i = 0; i <= beats; i++)
+        {
+            var position = 266 + i * 500 + (i < beats * 2 / 3 ? startShift : endShift);
+            if (varied)
+            {
+                // Each third repeats a centered spread of attacks from -14 to +14 ms.
+                position += (i * 7 % 15 - 7) * 2;
+                for (int j = 0; j < 6; j++) samples[(position + j) * 48 + 1] = 100;
+                continue;
+            }
+            samples[position * 48 + 1] = 100;
+            if (noisy)
+            {
+                // Repeating quiet attacks bring the peak below 4x mean,
+                // while the isolated main beat is still unambiguous.
+                for (var j = -44 + i % 2; j <= 44; j += 2)
+                    if (Math.Abs(j - startShift) > 3) samples[(position - startShift + j) * 48 + 1] = 56;
+            }
+        }
+        WriteSyncAudio(samples);
+        var result = await StepManiaConverter.ConvertBatchAsync(new ConversionBatchRequest
+        {
+            Entries = [new ConversionCatalogEntry { Path = path }], OutputDir = _outputDir,
+            Direction = ConversionDirection.OsuToSm, AutoSyncAudio = enabled
+        });
+        Assert.Empty(result.Failures);
+        var text = File.ReadAllText(Path.Combine(Assert.Single(result.OutputPaths), "Sky Tears.ssc"));
+        Assert.Equal(3, text.Split($"#OFFSET:{expected};").Length);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task WavExportDoesNotRequireAnOffsetChange(bool autoSync, bool exportWav)
+    {
+        var exe = Jatotrainer.Core.Audio.FfmpegService.FindFfmpeg();
+        if (exe == null) return;
+        WriteSyncAudio(new byte[48000]);
+        var mp3 = Path.Combine(_sourceDir, "music.mp3");
+        await Jatotrainer.Core.Audio.FfmpegService.EncodeAudioAsync(exe,
+            Path.Combine(_sourceDir, "music.wav"), mp3, 1, true);
+        var path = WriteSampleOsu(timing: "0,500,4,2,0,100,1,0");
+        File.WriteAllText(path, File.ReadAllText(path).Replace("music.wav", "music.mp3"));
+        var result = await StepManiaConverter.ConvertBatchAsync(new ConversionBatchRequest
+        {
+            Entries = [new ConversionCatalogEntry { Path = path }], OutputDir = _outputDir,
+            Direction = ConversionDirection.OsuToSm, AutoSyncAudio = autoSync, SyncMp3AsWav = exportWav
+        });
+        Assert.Empty(result.Failures);
+        var folder = Assert.Single(result.OutputPaths);
+        var audio = Assert.Single(Directory.GetFiles(folder, "audio.*"));
+        var name = exportWav ? "audio.wav" : "audio.mp3";
+        Assert.Equal(name, Path.GetFileName(audio));
+        var text = File.ReadAllText(Path.Combine(folder, "Sky Tears.ssc"));
+        Assert.Equal(3, text.Split($"#MUSIC:{name};").Length);
+        if (exportWav) Assert.Equal("RIFF", Encoding.ASCII.GetString(File.ReadAllBytes(audio), 0, 4));
+        else Assert.Equal(File.ReadAllBytes(mp3), File.ReadAllBytes(audio));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FractionalResetsNeedMatchingAudioInEverySection(bool consistent)
+    {
+        if (Jatotrainer.Core.Audio.FfmpegService.FindFfmpeg() == null) return;
+        var path = WriteSampleOsu(
+            timing: "770,250,4,2,0,100,1,0\n19409,250,4,2,0,100,1,0\n35524,250,4,2,0,100,1,0",
+            objects: "64,192,770,1,0,0:0:0:0:\n192,192,19409,128,0,19534:0:0:0:0:\n320,192,35524,1,0,0:0:0:0:\n448,192,51524,1,0,0:0:0:0:");
+        var samples = new byte[52000 * 48];
+        for (var t = 770; t < 51524; t += 125)
+        {
+            int shift = !consistent && t >= 35520 ? -10 : 19;
+            samples[(t + shift) * 48 + 1] = 100;
+        }
+        WriteSyncAudio(samples);
+        var result = await StepManiaConverter.ConvertBatchAsync(new ConversionBatchRequest
+        {
+            Entries = [new ConversionCatalogEntry { Path = path }], OutputDir = _outputDir,
+            Direction = ConversionDirection.OsuToSm, StrictSync = consistent
+        });
+        Assert.Empty(result.Failures);
+        var text = File.ReadAllText(Path.Combine(Assert.Single(result.OutputPaths), "Sky Tears.ssc"));
+        Assert.Contains(consistent ? "#OFFSET:-0.789000000;" : "#OFFSET:-0.770000000;", text);
+        var events = SmNoteData.Parse(text.Split("#NOTES:")[1].Split(';')[0]).Events;
+        if (consistent)
+        {
+            Assert.Equal(74.5, events[1].StartBeat);
+            Assert.Equal(75d, events[1].TailBeat);
+            Assert.Equal(139d, events[2].StartBeat);
+            Assert.Equal(203d, events[3].StartBeat);
+        }
+        else Assert.NotEqual(74.5, events[1].StartBeat);
+    }
+
+    [Theory]
+    [InlineData(200, 1)]
+    [InlineData(300, -1)]
+    [InlineData(400, 0)]
+    public async Task PickupAndLocalClockDriftPreserveSubdivision(int interval, int direction)
+    {
+        if (Jatotrainer.Core.Audio.FfmpegService.FindFfmpeg() == null) return;
+        int reset = 100 + 32 * interval - interval / 3;
+        var times = new[] { 100, 100 + 30 * interval + interval / 2, reset - interval / 2, reset - interval / 4 }
+            .Concat(Enumerable.Range(0, 513).Select(i => reset + i * interval));
+        var path = WriteSampleOsu(timing: $"100,{interval},4,2,0,100,1,0\n{reset},{interval},4,2,0,100,1,0",
+            objects: string.Join("\n", times.Select(t => $"64,192,{t},1,0,0:0:0:0:")));
+        var pcm = new byte[(reset + 513 * interval) * 48];
+        for (int i = 0; i <= 512; i++)
+        {
+            int t = reset + i * interval;
+            int shift = direction == 0 ? (i / 64 % 2 == 0 ? 20 : -20)
+                : (int)Math.Round(12 + direction * (t - 100) * .00015);
+            pcm[(t + shift) * 48 + 1] = 100;
+        }
+        WriteSyncAudio(pcm);
+        var result = await StepManiaConverter.ConvertBatchAsync(new ConversionBatchRequest
+        {
+            Entries = [new ConversionCatalogEntry { Path = path }], OutputDir = _outputDir,
+            Direction = ConversionDirection.OsuToSm
+        });
+        Assert.Empty(result.Failures);
+        var text = File.ReadAllText(Path.Combine(Assert.Single(result.OutputPaths), "Sky Tears.ssc"));
+        var rows = SmNoteData.Parse(text.Split("#NOTES:")[1].Split(';')[0]).Events;
+        Assert.Equal(31.5, rows[2].StartBeat);
+        Assert.Equal(31.75, rows[3].StartBeat);
+        Assert.Equal(544, rows[^1].StartBeat);
+        var offset = double.Parse(text.Split("#OFFSET:")[1].Split(';')[0], System.Globalization.CultureInfo.InvariantCulture);
+        Assert.InRange(Math.Abs(offset + (direction == 0 ? .100 : .112)), 0, .002);
+        var bpm = double.Parse(text.Split("#BPMS:0=")[1].Split(',')[0], System.Globalization.CultureInfo.InvariantCulture);
+        Assert.InRange(Math.Abs(bpm - 60000d / interval / (1 + direction * .00015)), 0, .004);
+    }
+
+    [Theory]
+    [InlineData(23, 23, false, true, true)]
+    [InlineData(-18, -18, false, true, true)]
+    [InlineData(23, 0, false, true, false)]
+    [InlineData(23, 23, true, true, false)]
+    [InlineData(23, 23, false, false, false)]
+    [InlineData(0, 0, false, true, false)]
+    public async Task TempoTransitionRequiresConsensusAndEmptyGap(int shift, int later,
+        bool crossingHold, bool autoSync, bool expected)
+    {
+        if (Jatotrainer.Core.Audio.FfmpegService.FindFfmpeg() == null) return;
+        var intro = crossingHold ? "128,0,4350:0:0:0:0:" : "1,0,0:0:0:0:";
+        var path = WriteSampleOsu(
+            timing: "100,500,4,2,0,100,1,0\n4100,250,4,2,0,100,1,0\n20100,400,4,2,0,100,1,0",
+            objects: $"64,192,3100,{intro}\n192,192,4100,1,0,0:0:0:0:\n320,192,20100,1,0,0:0:0:0:\n448,192,45700,1,0,0:0:0:0:");
+        var pcm = new byte[46000 * 48];
+        for (int i = 0; i < 64; i++)
+        {
+            pcm[(4100 + i * 250 + shift) * 48 + 1] = 100;
+            pcm[(20100 + i * 400 + later) * 48 + 1] = 100;
+        }
+        WriteSyncAudio(pcm);
+        var result = await StepManiaConverter.ConvertBatchAsync(new ConversionBatchRequest
+        {
+            Entries = [new ConversionCatalogEntry { Path = path }], OutputDir = _outputDir,
+            Direction = ConversionDirection.OsuToSm, AutoSyncAudio = autoSync
+        });
+        Assert.Empty(result.Failures);
+        var text = File.ReadAllText(Path.Combine(Assert.Single(result.OutputPaths), "Sky Tears.ssc"));
+        Assert.Contains("#OFFSET:-0.100000000;", text);
+        var bridge = (120000d / (1000 + shift)).ToString("F9", System.Globalization.CultureInfo.InvariantCulture);
+        Assert.Equal(expected, text.Contains($",6={bridge},8=240."));
+        var rows = SmNoteData.Parse(text.Split("#NOTES:")[1].Split(';')[0]).Events;
+        Assert.Equal(8, rows[1].StartBeat);
+        Assert.Equal(136, rows[^1].StartBeat);
+    }
+
+    [Theory]
+    [InlineData(360, 12, -13)]
+    [InlineData(400, -21, 17)]
+    [InlineData(500, 37, -29)]
+    [InlineData(200, -9, -8)]
+    public void IndependentResetsUseLocalRowsWithoutAudio(int length, int first, int second)
+    {
+        int[] starts = [100, 100 + length * 8 + first, 100 + length * 16 + second];
+        var timing = string.Join("\n", starts.Select(t => $"{t},{length},4,2,0,100,1,0"));
+        var objects = string.Join("\n", starts.SelectMany(start => Enumerable.Range(0, 32)
+            .Select(i => $"64,192,{start + i * length / 4},1,0,0:0:0:0:")));
+        var path = WriteSampleOsu(timing: timing, objects: objects);
+        var model = StepManiaConverter.BuildOsuToSmModel(new ConversionCatalogEntry { Path = path });
+        var rows = SmNoteData.Parse(model.Chart.NotesRaw).Events;
+        Assert.Equal(96, rows.Count);
+        for (int i = 0; i < rows.Count; i++) Assert.Equal(i / 4.0, rows[i].StartBeat);
+        Assert.InRange(model.SyncErrorMs, 0, 1.001);
+    }
+
+    [Fact]
+    public async Task OggExportPreservesImpulseTimeWithoutAudioSync()
+    {
+        var exe = Jatotrainer.Core.Audio.FfmpegService.FindFfmpeg();
+        if (exe == null) return;
+        var pcm = new byte[48000];
+        pcm[12000 + 1] = 110;
+        WriteSyncAudio(pcm);
+        var path = WriteSampleOsu();
+        var result = await StepManiaConverter.ConvertBatchAsync(new ConversionBatchRequest
+        {
+            Entries = [new ConversionCatalogEntry { Path = path }], OutputDir = _outputDir,
+            Direction = ConversionDirection.OsuToSm, AutoSyncAudio = false, ExportOgg = true
+        });
+        Assert.Empty(result.Failures);
+        var folder = Assert.Single(result.OutputPaths);
+        var decoded = Path.Combine(_tempDir, "decoded.wav");
+        await Jatotrainer.Core.Audio.FfmpegService.DecodeToWavAsync(exe, Path.Combine(folder, "audio.ogg"), decoded);
+        var bytes = File.ReadAllBytes(decoded);
+        var start = bytes.AsSpan().IndexOf("data"u8) + 8;
+        var peak = Enumerable.Range(0, (bytes.Length - start) / 4)
+            .MaxBy(i => Math.Abs((int)BitConverter.ToInt16(bytes, start + 4 * i)));
+        Assert.InRange(peak, 11022, 11028);
+    }
+
+    private void WriteSyncAudio(byte[] samples)
+    {
+        using (var wav = new BinaryWriter(File.Create(Path.Combine(_sourceDir, "music.wav"))))
+        {
+            wav.Write("RIFF"u8);
+            wav.Write(36 + samples.Length);
+            wav.Write("WAVEfmt "u8);
+            wav.Write(16);
+            wav.Write((short)1);
+            wav.Write((short)1);
+            wav.Write(24000);
+            wav.Write(48000);
+            wav.Write((short)2);
+            wav.Write((short)16);
+            wav.Write("data"u8);
+            wav.Write(samples.Length);
+            wav.Write(samples);
+        }
+    }
+
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    public async Task RepairIntroResetOnlyWhenAudioConfirmsOneGrid(bool continuous, bool autoSync, bool repaired)
+    {
+        if (Jatotrainer.Core.Audio.FfmpegService.FindFfmpeg() is null) return;
+        var path = WriteSampleOsu(
+            timing: "100,500,4,2,0,100,1,0\n24140,500,4,2,0,100,1,0\n40015,500,4,2,0,100,1,0",
+            objects: "64,192,100,1,0,0:0:0:0:\n192,192,24140,128,0,24390:0:0:0:0:\n320,192,40015,1,0,0:0:0:0:\n448,192,72140,1,0,0:0:0:0:");
+        var samples = new byte[73000 * 48];
+        for (int i = 0; i <= 144; i++)
+        {
+            int time = 140 + i * 500 - (!continuous && i < 48 ? 40 : 0);
+            for (int j = 0; j < 6; j++) samples[(time + j) * 48 + 1] = 100;
+        }
+        WriteSyncAudio(samples);
+        var result = await StepManiaConverter.ConvertBatchAsync(new ConversionBatchRequest
+        {
+            Entries = [new ConversionCatalogEntry { Path = path }], OutputDir = _outputDir,
+            Direction = ConversionDirection.OsuToSm, AutoSyncAudio = autoSync, StrictSync = false
+        });
+        Assert.Empty(result.Failures);
+        var text = File.ReadAllText(Path.Combine(Assert.Single(result.OutputPaths), "Sky Tears.ssc"));
+        Assert.Contains(repaired ? "#OFFSET:-0.140000000;" : "#OFFSET:-0.100000000;", text);
+        var events = SmNoteData.Parse(text.Split("#NOTES:")[1].Split(';')[0]).Events;
+        Assert.Equal(4, events.Count);
+        if (repaired)
+        {
+            Assert.Equal(48, events[1].StartBeat);
+            Assert.Equal(48.5, events[1].TailBeat);
+            Assert.Equal(79.75, events[2].StartBeat);
+            Assert.Equal(144, events[3].StartBeat);
+        }
+        else Assert.NotEqual(48, events[1].StartBeat);
+    }
+
+    [Fact]
+    public async Task EmptyTransliterationUsesOriginalTitleForBothPaths()
+    {
+        var path = WriteSampleOsu();
+        File.WriteAllText(path, File.ReadAllText(path).Replace("Title:Sky Tears", "Title:  "));
+        var result = await StepManiaConverter.ConvertBatchAsync(new ConversionBatchRequest
+        {
+            Entries = [new ConversionCatalogEntry { Path = path }], OutputDir = _outputDir,
+            Direction = ConversionDirection.OsuToSm
+        });
+        var folder = Assert.Single(result.OutputPaths);
+        Assert.Equal("空の涙 [Hard]", Path.GetFileName(folder));
+        Assert.True(File.Exists(Path.Combine(folder, "空の涙.ssc")));
+    }
+
+    [Fact]
     public async Task OsuToSm_AndRoundTrip_PreserveTimestampsAndLanes()
     {
         var osuPath = WriteSampleOsu(sourceTag: "My Pack");
@@ -657,7 +1027,10 @@ public sealed class StepManiaConverterTests : IDisposable
         var destFolder = exported.OutputPaths[0];
         Assert.Equal(Path.Combine(_outputDir, "My Pack"), Path.GetDirectoryName(destFolder));
 
-        var sscItems = StepManiaConverter.Catalog(Path.Combine(destFolder, "charts.ssc"), ConversionDirection.SmToOsu).Items;
+        Assert.Equal("Sky Tears [Hard]", Path.GetFileName(destFolder));
+        var sscPath = Path.Combine(destFolder, "Sky Tears.ssc");
+        Assert.Contains("#TITLE:空の涙;", File.ReadAllText(sscPath));
+        var sscItems = StepManiaConverter.Catalog(sscPath, ConversionDirection.SmToOsu).Items;
         var backDir = Path.Combine(_tempDir, "back");
         Directory.CreateDirectory(backDir);
         var back = await StepManiaConverter.ConvertBatchAsync(new ConversionBatchRequest
